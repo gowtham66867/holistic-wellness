@@ -6,6 +6,7 @@ SQLAlchemy>=2.0,<3
 psycopg[binary]>=3.2,<4
 google-auth[requests]>=2.38,<3
 httpx>=0.28,<1
+stripe==15.6.2
 paytmchecksum==1.7.0
 pycryptodome>=3.21,<4
 firebase-admin>=6.5,<8

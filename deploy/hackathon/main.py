@@ -166,7 +166,7 @@ async def privacy_headers(request: Request, call_next):
         async for chunk in request.stream():
             body += chunk
             max_body = (1_150_000 if request.url.path == "/api/v1/voice/transcribe" else
-                        65_536 if request.url.path == "/api/v1/razorpay/webhook" else
+                        65_536 if request.url.path in {"/api/v1/razorpay/webhook", "/api/v1/stripe/webhook"} else
                         8192 if request.url.path.startswith("/api/v1/") else 1024)
             if len(body) > max_body:
                 return JSONResponse({"detail": "Request too large"}, status_code=413)
@@ -225,6 +225,8 @@ from coach_drafts import router as drafts_router
 app.include_router(drafts_router)
 from coach_studio import router as coach_studio_router
 app.include_router(coach_studio_router)
+from stripe_billing import router as stripe_router
+app.include_router(stripe_router)
 
 # Browser workspace for clients, coaches and admins (served from the same origin).
 workspace_web = Path(__file__).parent / "workspace_web"

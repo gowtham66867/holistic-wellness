@@ -777,23 +777,56 @@ async function plansPage() {
   render(loading());
   try {
     const config = await api("/api/v1/config");
+    const stripe = await api("/api/v1/stripe/status");
     render(`<div class="page-head"><div><h1>Plans</h1><p class="muted">All tracking, history, goals, corrections, export and deletion are free forever.</p></div></div>
+      <section class="panel"><div class="row"><h2>Go further with Aayu Plus</h2><span class="tag tag-warn">Stripe Sandbox</span></div>
+      <p>For busy professionals, wherever work takes you. Keep your daily tracking free; add flexible meal ideas, movement sessions, meditation scripts and daily reflections with Plus.</p>
+      <p><strong>₹999 INR per month, recurring.</strong> Test payments only. Pro and Max remain unavailable until human-coach services are staffed. AI and voice depend on connected providers and your plan allowance.</p>
+      <label class="row small"><input id="stripeConsent" type="checkbox" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}> I agree to the recurring Sandbox subscription. I will use a Stripe test card, not a real card.</label>
+      <div class="row"><button class="btn btn-primary" id="stripeBuy" disabled>Subscribe with Stripe</button><button class="btn" id="stripeCancel" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}>Stop Stripe renewal</button></div>
+      <div id="stripeMessage" aria-live="polite">${!stripe.ready ? '<p class="muted">Stripe Sandbox setup is incomplete. Checkout is disabled; no payment can be taken.</p>' : !state.me ? '<p class="muted">Sign in to connect your subscription to your account.</p>' : ''}</div></section>
       <div class="plans">${config.plans.map((p) => `<section class="panel plan"><h2>${esc(p.name)}</h2>
-        <span class="tag ${p.id === "free" ? "tag-ok" : p.available ? "tag-warn" : ""}">${esc(p.id === "plus" && config.razorpay_checkout ? "Razorpay test checkout available" : p.comparison.status)}</span>
-        <div class="price">${esc(p.price_label)}</div>
+        <span class="tag ${p.id === "free" ? "tag-ok" : p.available || (p.id === "plus" && stripe.ready) ? "tag-warn" : ""}">${esc(p.id === "plus" && stripe.ready ? "Stripe test checkout available" : p.id === "plus" && config.razorpay_checkout ? "Razorpay test checkout available" : p.comparison.status)}</span>
+        <div class="price">${esc(p.id === "plus" && stripe.ready ? "₹999 per month · Sandbox" : p.price_label)}</div>
         <dl><dt>What you get</dt><dd>${esc(p.comparison.what_you_get)}</dd><dt>AI and voice</dt><dd>${esc(p.comparison.ai_voice)}</dd>
         <dt>Human involvement</dt><dd>${esc(p.comparison.human)}</dd><dt>Review frequency</dt><dd>${esc(p.comparison.review_frequency)}</dd>
         <dt>Privacy</dt><dd>${esc(p.comparison.privacy)}</dd></dl>
         ${p.id === "plus" ? `<label class="row small"><input id="recurringConsent" type="checkbox" ${config.razorpay_checkout && state.me?.role === "client" && !state.me?.is_test ? "" : "disabled"}> I understand this is a recurring ₹999/month test subscription and will use the test payment method. The live service is not enabled.</label>
           <button class="btn btn-primary" id="buyPlus" ${config.razorpay_checkout && state.me?.role === "client" && !state.me?.is_test ? "" : "disabled"}>Continue with Razorpay test checkout</button>
           <p class="small muted">${config.razorpay_checkout ? (state.me?.role === "client" && !state.me?.is_test ? "Test mode only. No live payment will be taken." : "Sign in with a verified account to use checkout.") : "Razorpay test checkout is disabled until test credentials, a test plan, account storage, and owner-approved limits are configured."}</p><div id="billingMessage" aria-live="polite"></div>` : ""}</section>`).join("")}</div>
-      <section class="panel"><h2>Billing and cancellation</h2><p>Razorpay integration is test-mode only. Checkout is ${config.razorpay_checkout ? "configured for test transactions" : "disabled"}. Test subscriptions can recur within Razorpay test mode; this app does not use live keys. Entitlements change only after the signed subscription charge webhook is verified.
-        Pro and Max are planned human services and cannot be bought until coaches are staffed and the service is defined. No live charge will be made from this prototype.</p>
+      <section class="panel"><h2>Billing and cancellation</h2><p>Stripe Sandbox checkout is ${stripe.ready ? "configured for test transactions" : "disabled"}; Razorpay test checkout is ${config.razorpay_checkout ? "configured" : "disabled"}. Neither provider takes live payments here. Paid access is granted only after the server verifies a completed payment, and renewal is tracked through signed provider webhooks.
+        Pro and Max are planned human services and cannot be bought until coaches are staffed and the service is defined. Stop a Stripe renewal above; paid access continues until the current period ends.</p>
         <p class="small muted">No clinical oversight is offered on any plan. Wellness guidance is not a substitute for medical care.</p></section>`);
     if (config.razorpay_checkout && state.me?.role === "client" && !state.me?.is_test) {
       $("#buyPlus").disabled = true;
       $("#recurringConsent").addEventListener("change", (e) => { $("#buyPlus").disabled = !e.target.checked; });
       $("#buyPlus").addEventListener("click", () => startRazorpayCheckout(config));
+    }
+    $("#stripeConsent").addEventListener("change", (e) => { $("#stripeBuy").disabled = !e.target.checked; });
+    $("#stripeBuy").addEventListener("click", async () => {
+      $("#stripeBuy").disabled = true;
+      try {
+        let idem = storeGet("stripeCheckoutKey");
+        if (!idem) { idem = crypto.randomUUID(); storeSet("stripeCheckoutKey", idem); }
+        const checkout = await api("/api/v1/stripe/checkout", {method: "POST", body: {plan_id: "plus", idempotency_key: idem, consent: true}});
+        const url = new URL(checkout.url);
+        if (checkout.environment !== "test" || url.protocol !== "https:" || url.hostname !== "checkout.stripe.com") throw new Error("Untrusted checkout address");
+        location.assign(url.href);
+      } catch (error) { $("#stripeMessage").innerHTML = errorBox(error); $("#stripeBuy").disabled = false; }
+    });
+    $("#stripeCancel").addEventListener("click", async () => {
+      if (!await confirmDialog("Stop renewal?", "Keep Plus until the paid period ends. Free tracking and records remain available.", "Stop renewal")) return;
+      try { const result = await api("/api/v1/stripe/cancel", {method: "POST"}); $("#stripeMessage").textContent = result.notice; }
+      catch (error) { $("#stripeMessage").innerHTML = errorBox(error); }
+    });
+    const params = new URLSearchParams(location.search);
+    if (params.has("stripe_cancelled")) $("#stripeMessage").textContent = "Checkout closed. No paid access was activated. You can resume checkout or keep tracking free.";
+    if (params.has("stripe_session") && state.me) {
+      try {
+        const result = await api(`/api/v1/stripe/sessions/${encodeURIComponent(params.get("stripe_session"))}/reconcile`, {method: "POST"});
+        $("#stripeMessage").textContent = result.active ? "Payment verified by Stripe. Aayu Plus is active on your account." : "Payment is not yet confirmed. Premium access remains locked. Refresh to check again.";
+        if (result.active || result.status === "expired") storeSet("stripeCheckoutKey", null);
+      } catch (error) { $("#stripeMessage").innerHTML = errorBox(error); }
     }
   } catch (error) { render(errorBox(error)); }
 }

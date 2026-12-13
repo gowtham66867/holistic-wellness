@@ -5,7 +5,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN useradd --uid 10001 --create-home demo
 COPY --chown=demo:demo main.py scenarios.py premium_api.py premium_store.py sarvam_provider.py paytm_provider.py razorpay_provider.py plans.py \
      coach_access.py coach_drafts.py coach_studio.py workspace_features.py platform_auth.py platform_config.py \
-     platform_store.py safety.py ./
+     platform_store.py safety.py stripe_billing.py ./
 COPY --chown=demo:demo site ./site
 COPY --chown=demo:demo workspace_web ./workspace_web
 USER demo
