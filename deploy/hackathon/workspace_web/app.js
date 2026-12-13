@@ -20,6 +20,9 @@ const SCOPE_INFO = {
 };
 
 const state = { token: null, me: null, home: null };
+let googleAuth = null;
+let googleModules = null;
+let googleAuthPromise = null;
 
 /* ── Utilities ─────────────────────────────────────────────────────────── */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -128,84 +131,74 @@ $("#nav").addEventListener("click", (e) => {
   if (e.target.closest("a") && window.matchMedia("(max-width: 900px)").matches) { $("#nav").hidden = true; $("#menuBtn").setAttribute("aria-expanded", "false"); }
 });
 window.addEventListener("resize", () => { if (state.me) buildNav(); });
-$("#signOut").addEventListener("click", () => { state.token = null; state.me = null; storeSet("hw_token", null); location.hash = "#/"; boot(); });
+$("#signOut").addEventListener("click", async () => {
+  if (googleAuthPromise) await googleAuthPromise;
+  if (googleAuth?.currentUser) await googleModules.signOut(googleAuth);
+  state.token = null; state.me = null; storeSet("hw_token", null); location.hash = "#/"; await boot();
+});
 
-/* ── Sign-in ───────────────────────────────────────────────────────────── */
-async function signInPage() {
-  render(`<div class="signin">${loading()}</div>`);
-  let accounts;
-  try { accounts = (await api("/test-accounts")).accounts; } catch (error) {
-    let config = {};
-    try { config = await api("/api/v1/config"); } catch { /* show the server configuration message below */ }
-    if (config.firebase_api_key) {
-      render(`<div class="signin"><h1>Sign in</h1><p class="muted">Use your verified Holistic Wellness account. Your password is sent directly to Firebase over HTTPS and is not stored by this app.</p>
-        <form class="panel stack" id="firebaseSignIn"><div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required maxlength="254"></div>
-        <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required maxlength="256"></div>
-        <div id="signInMsg" aria-live="polite"></div><div class="row"><button class="btn btn-primary">Sign in</button><button class="btn" type="button" id="createAccount">Create account</button><button class="btn" type="button" id="verifyEmail">Send verification email</button><button class="btn" type="button" id="resetPassword">Send password reset</button></div></form>
-        <p class="small muted">Verify your email before signing in. Free tracking does not require a subscription.</p><p><a href="#/plans">View plans</a></p></div>`);
-      const authCall = async (operation, body) => {
-        const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${operation}?key=${encodeURIComponent(config.firebase_api_key)}`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-        });
-        let result = {};
-        try { result = await response.json(); } catch { /* handled as generic failure */ }
-        if (!response.ok) throw new Error("Sign-in failed. Check your details, verify your email, or try the reset link.");
-        return result;
-      };
-      $("#firebaseSignIn").addEventListener("submit", async (e) => {
-        e.preventDefault(); const button = e.submitter; button.disabled = true;
-        try {
-          const result = await authCall("signInWithPassword", { email: $("#email").value.trim(), password: $("#password").value, returnSecureToken: true });
-          state.token = result.idToken; storeSet("hw_token", state.token); $("#password").value = ""; await boot(true);
-        } catch (failure) { $("#signInMsg").innerHTML = `<div class="notice notice-danger" role="alert">${esc(failure.message)}</div>`; button.disabled = false; }
-      });
-      const sendVerification = async (create) => {
-        const form = $("#firebaseSignIn");
-        if (!form.reportValidity()) return;
-        const button = $(create ? "#createAccount" : "#verifyEmail");
-        button.disabled = true;
-        try {
-          const result = await authCall(create ? "signUp" : "signInWithPassword", {
-            email: $("#email").value.trim(), password: $("#password").value, returnSecureToken: true
-          });
-          await authCall("sendOobCode", {requestType: "VERIFY_EMAIL", idToken: result.idToken});
-          $("#password").value = "";
-          $("#signInMsg").textContent = "Check your inbox and spam folder for the verification link. After verifying, return here and sign in.";
-        } catch { $("#signInMsg").textContent = "Could not complete this request. Try signing in, resending verification, or resetting your password."; }
-        finally { button.disabled = false; }
-      };
-      $("#createAccount").addEventListener("click", () => sendVerification(true));
-      $("#verifyEmail").addEventListener("click", () => sendVerification(false));
-      $("#resetPassword").addEventListener("click", async () => {
-        const email = $("#email").value.trim();
-        if (!email) { $("#signInMsg").innerHTML = `<div class="notice notice-info">Enter your email first.</div>`; return; }
-        try { await authCall("sendOobCode", { requestType: "PASSWORD_RESET", email }); $("#signInMsg").innerHTML = `<div class="notice notice-info">If this email is registered, Firebase will send password reset instructions.</div>`; }
-        catch { $("#signInMsg").innerHTML = `<div class="notice notice-info">If this email is registered, Firebase will send password reset instructions.</div>`; }
-      });
-      return;
-    }
-    render(`<div class="signin"><h1>Sign in</h1>${error.status === 404
-      ? `<div class="notice notice-info"><strong>Firebase sign-in required</strong>This server has no local test sign-in. Real accounts sign in with Firebase, which isn't set up in this build.</div>`
-      : errorBox(error)}<p><a href="#/plans">View plans</a></p></div>`);
-    return;
-  }
-  const byRole = { client: [], coach: [], admin: [] };
-  accounts.forEach((a) => (byRole[a.role] || []).push(a));
-  const section = (role, title, note) => `<section class="panel"><h2>${esc(title)}</h2><p class="muted small">${esc(note)}</p>` +
-    (byRole[role].length ? byRole[role].map((a) => `<button class="btn account-btn" data-token="${esc(a.token)}"><span>${esc(a.label)}</span><span class="tag tag-test">Test</span></button>`).join("")
-      : `<p class="muted">No test accounts.</p>`) + `</section>`;
-  render(`<div class="signin">
-    <div class="page-head"><div><h1>Choose a test account</h1>
-    <p class="muted">Local test sign-in on this computer only. Every account and record here is synthetic test data.</p></div>
-    <a class="btn" href="#/plans">View plans</a></div>
-    <div class="grid">${section("client", "Clients", "Track check-ins and choose exactly what to share.")}
-    ${section("coach", "Coaches", "See only assigned clients who chose to share.")}
-    ${section("admin", "Administrator", "Manage coaches and assignments. No access to health records.")}</div></div>`);
-  document.querySelectorAll("[data-token]").forEach((b) => b.addEventListener("click", async () => {
-    state.token = b.dataset.token; storeSet("hw_token", state.token);
-    await boot(true);
-  }));
+function publicHome() {
+  render('<div class="page-head"><div><h1>Today with Aayu</h1><p class="muted">Your daily wellbeing space</p></div><a class="btn" href="#/plans">Explore plans</a></div>' +
+    '<section class="panel"><h2>How is today going?</h2><p class="small muted">This preview stays on this device and is not sent to the server.</p>' +
+    '<form id="publicCheckin" class="stack"><div class="row"><label>Sleep last night <input id="guestSleep" type="number" min="0" max="24" step="0.5" placeholder="Hours"></label>' +
+    '<label>Movement today <input id="guestMovement" type="number" min="0" max="600" placeholder="Minutes"></label>' +
+    '<label>Energy <select id="guestEnergy"><option value="">Choose</option><option value="1">1 · Low</option><option value="2">2</option><option value="3">3 · Steady</option><option value="4">4</option><option value="5">5 · High</option></select></label></div>' +
+    '<div class="row"><button class="btn btn-primary">Update today</button><button class="btn" type="button" id="guestClear">Clear</button></div></form>' +
+    '<p id="guestSummary" class="muted" aria-live="polite">Add a few signals to see your day at a glance.</p></section>' +
+    '<section class="panel"><h2>Explore Aayu</h2><div class="row"><button class="btn" type="button" data-preview="Food">Food</button><button class="btn" type="button" data-preview="Movement">Movement</button><button class="btn" type="button" data-preview="Focus">Focus</button><button class="btn" type="button" data-preview="Sleep">Sleep</button></div><p id="featurePreview" class="muted">Choose an area to see a practical starting point.</p></section>' +
+    '<section class="panel"><h2>Coaching and billing</h2><p class="muted">Coach records require explicit sharing. Stripe checkout requires a verified account and is unavailable in this public preview.</p><a class="btn" href="#/plans">See plan details</a></section>');
+  const summary = () => {
+    const values = [$("#guestSleep").value && $("#guestSleep").value + " hours of sleep", $("#guestMovement").value && $("#guestMovement").value + " minutes of movement", $("#guestEnergy").value && "energy " + $("#guestEnergy").value + "/5"].filter(Boolean);
+    $("#guestSummary").textContent = values.join(" · ") || "Add a few signals to see your day at a glance.";
+  };
+  $("#publicCheckin").addEventListener("submit", (event) => { event.preventDefault(); summary(); });
+  $("#guestClear").addEventListener("click", () => { $("#publicCheckin").reset(); summary(); });
+  const tips = { Food: "Start with a meal that feels satisfying and manageable today.", Movement: "A short walk or stretch can fit between busy moments.", Focus: "Choose one task to give your attention to next.", Sleep: "Notice what helped you wind down last night." };
+  document.querySelectorAll("[data-preview]").forEach((button) => button.addEventListener("click", () => { $("#featurePreview").textContent = tips[button.dataset.preview]; }));
 }
+
+async function setupGoogleAuth() {
+  if (googleAuthPromise) return googleAuthPromise;
+  googleAuthPromise = (async () => {
+    try {
+      const config = await api("/api/v1/config");
+      if (!config.firebase_api_key || !config.firebase_project_id) return;
+      const [appModule, authModule] = await Promise.all([
+        import("https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js")
+      ]);
+      googleModules = authModule;
+      googleAuth = authModule.getAuth(appModule.initializeApp({
+        apiKey: config.firebase_api_key,
+        authDomain: `${config.firebase_project_id}.firebaseapp.com`,
+        projectId: config.firebase_project_id
+      }));
+      await googleAuth.authStateReady();
+      authModule.onIdTokenChanged(googleAuth, async (user) => {
+        if (user && state.me) { state.token = await user.getIdToken(); storeSet("hw_token", state.token); }
+      });
+      if (!state.me && googleAuth.currentUser?.emailVerified) {
+        state.token = await googleAuth.currentUser.getIdToken();
+        storeSet("hw_token", state.token);
+        await boot(true);
+      }
+      $("#googleBtn").hidden = !!state.me;
+    } catch { $("#googleBtn").hidden = true; }
+  })();
+  return googleAuthPromise;
+}
+$("#googleBtn").addEventListener("click", async () => {
+  const button = $("#googleBtn"); button.disabled = true;
+  try {
+    const result = await googleModules.signInWithPopup(googleAuth, new googleModules.GoogleAuthProvider());
+    if (!result.user.emailVerified) throw new Error("This Google email is not verified.");
+    state.token = await result.user.getIdToken();
+    storeSet("hw_token", state.token);
+    await boot(true);
+  } catch (error) {
+    if (error.code !== "auth/popup-closed-by-user") toast("Google sign-in did not finish. Please try again.");
+  } finally { button.disabled = false; }
+});
 
 /* ── Client views ──────────────────────────────────────────────────────── */
 async function clientHome() {
@@ -795,15 +788,15 @@ async function plansPage() {
   try {
     const config = await api("/api/v1/config");
     const stripe = await api("/api/v1/stripe/status");
-    render(`<div class="page-head"><div><h1>Aayu Wellness</h1><p class="muted">A calmer way to build everyday wellbeing. Explore what is available before creating an account.</p></div>${state.me ? "" : '<a class="btn" href="#/signin">Sign in / create account</a>'}</div>
+    render(`<div class="page-head"><div><h1>Aayu Wellness</h1><p class="muted">A calmer way to build everyday wellbeing.</p></div>${state.me ? "" : '<a class="btn" href="#/">Back to Today</a>'}</div>
       <p class="muted">All tracking, history, goals, corrections, export and deletion are free forever.</p>
       <section class="panel"><div class="row"><h2>Go further with Aayu Plus</h2><span class="tag tag-warn">Stripe Sandbox</span></div>
       <p>For busy professionals, wherever work takes you. Keep your daily tracking free; add flexible meal ideas, movement sessions, meditation scripts and daily reflections with Plus.</p>
       <p><strong>₹999 INR per month, recurring.</strong> Test payments only. Pro and Max remain unavailable until human-coach services are staffed. AI and voice depend on connected providers and your plan allowance.</p>
       <label class="row small"><input id="stripeConsent" type="checkbox" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}> I agree to the recurring Sandbox subscription. I will use a Stripe test card, not a real card.</label>
-      <div class="row"><button class="btn btn-primary" id="stripeBuy" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}>Subscribe with Stripe</button><button class="btn" id="stripeCancel" disabled>Stop Stripe renewal</button><button class="btn" id="stripePortal" disabled>Manage billing</button>${!state.me ? '<a class="btn" href="#/signin">Sign in to subscribe</a>' : ""}</div>
+      <div class="row"><button class="btn btn-primary" id="stripeBuy" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}>Subscribe with Stripe</button><button class="btn" id="stripeCancel" disabled>Stop Stripe renewal</button><button class="btn" id="stripePortal" disabled>Manage billing</button></div>
       <p id="stripeSummary" class="small muted" aria-live="polite"></p>
-      <div id="stripeMessage" aria-live="polite">${!stripe.ready ? '<p class="muted">Stripe Sandbox setup is incomplete. Checkout is disabled; no payment can be taken.</p>' : !state.me ? '<p class="muted">Sign in to connect your subscription to your account.</p>' : ''}</div></section>
+      <div id="stripeMessage" aria-live="polite">${!stripe.ready ? '<p class="muted">Stripe Sandbox setup is incomplete. Checkout is disabled; no payment can be taken.</p>' : !state.me ? '<p class="muted">Checkout is unavailable in the public preview. No payment can be taken.</p>' : ''}</div></section>
       <div class="plans">${config.plans.map((p) => `<section class="panel plan"><h2>${esc(p.name)}</h2>
         <span class="tag ${p.id === "free" ? "tag-ok" : p.available || (p.id === "plus" && stripe.ready) ? "tag-warn" : ""}">${esc(p.id === "plus" && stripe.ready ? "Stripe test checkout available" : p.id === "plus" && config.razorpay_checkout ? "Razorpay test checkout available" : p.comparison.status)}</span>
         <div class="price">${esc(p.id === "plus" && stripe.ready ? "₹999 per month · Sandbox" : p.price_label)}</div>
@@ -812,7 +805,7 @@ async function plansPage() {
         <dt>Privacy</dt><dd>${esc(p.comparison.privacy)}</dd></dl>
         ${p.id === "plus" ? `<label class="row small"><input id="recurringConsent" type="checkbox" ${config.razorpay_checkout && state.me?.role === "client" && !state.me?.is_test ? "" : "disabled"}> I understand this is a recurring ₹999/month test subscription and will use the test payment method. The live service is not enabled.</label>
           <button class="btn btn-primary" id="buyPlus" ${config.razorpay_checkout && state.me?.role === "client" && !state.me?.is_test ? "" : "disabled"}>Continue with Razorpay test checkout</button>
-          <p class="small muted">${config.razorpay_checkout ? (state.me?.role === "client" && !state.me?.is_test ? "Test mode only. No live payment will be taken." : "Sign in with a verified account to use checkout.") : "Razorpay test checkout is disabled until test credentials, a test plan, account storage, and owner-approved limits are configured."}</p><div id="billingMessage" aria-live="polite"></div>` : ""}</section>`).join("")}</div>
+          <p class="small muted">${config.razorpay_checkout ? (state.me?.role === "client" && !state.me?.is_test ? "Test mode only. No live payment will be taken." : "Checkout is unavailable in the public preview.") : "Razorpay test checkout is disabled until test credentials, a test plan, account storage, and owner-approved limits are configured."}</p><div id="billingMessage" aria-live="polite"></div>` : ""}</section>`).join("")}</div>
       <section class="panel"><h2>Billing and cancellation</h2><p>Stripe Sandbox checkout is ${stripe.ready ? "configured for test transactions" : "disabled"}; Razorpay test checkout is ${config.razorpay_checkout ? "configured" : "disabled"}. Neither provider takes live payments here. Paid access is granted only after the server verifies a completed payment, and renewal is tracked through signed provider webhooks.
         Pro and Max are planned human services and cannot be bought until coaches are staffed and the service is defined. Stop a Stripe renewal above; paid access continues until the current period ends.</p>
         <p class="small muted">No clinical oversight is offered on any plan. Wellness guidance is not a substitute for medical care.</p></section>`);
@@ -904,9 +897,9 @@ async function route() {
   const hash = location.hash || "#/";
   const parts = hash.slice(2).split("/");
   markNav();
+  if (parts[0] === "signin") { location.hash = "#/"; return; }
   if (parts[0] === "plans") return plansPage();
-  if (parts[0] === "signin") return signInPage();
-  if (!state.me) return plansPage();
+  if (!state.me) return publicHome();
   const role = state.me.role;
   const home = { client: "#/client", coach: "#/coach", admin: "#/admin" }[role];
   if (parts[0] === "" || parts[0] !== role) { if (parts[0] === "") { location.hash = home; return; } }
@@ -934,9 +927,11 @@ async function boot(fromSignIn = false) {
   $("#signOut").hidden = !state.me;
   $("#testTag").hidden = !(state.token && state.token.startsWith("test:"));
   $("#who").textContent = state.me ? { client: "Client", coach: "Coach", admin: "Administrator" }[state.me.role] : "";
+  $("#googleBtn").hidden = !!state.me || !googleAuth;
   buildNav();
   if (fromSignIn && state.me) location.hash = { client: "#/client", coach: "#/coach", admin: "#/admin" }[state.me.role];
   await route();
+  if (!googleAuthPromise) void setupGoogleAuth();
 }
 window.addEventListener("hashchange", route);
 boot();

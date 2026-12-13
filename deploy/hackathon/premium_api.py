@@ -211,6 +211,7 @@ def config():
         all(os.getenv(k) for k in ("PAYTM_MID", "PAYTM_MERCHANT_KEY", "PAYTM_CALLBACK_URL", "PAYTM_CLIENT_ID")))
     return {"tracking": "free", "account_blockers": blockers(),
         "firebase_api_key": os.getenv("FIREBASE_WEB_API_KEY") if not blockers() else None,
+        "firebase_project_id": os.getenv("FIREBASE_PROJECT_ID") if not blockers() else None,
         "ai": "configured" if os.getenv("GEMINI_MODEL") and os.getenv("GEMINI_API_KEY") else "not_configured",
         "voice": "configured" if os.getenv("SARVAM_API_KEY") and os.getenv("SARVAM_SPEAKER") else "not_configured",
         "billing_environment": "test" if stripe_ready else "staging", "plans": public_catalog(),
