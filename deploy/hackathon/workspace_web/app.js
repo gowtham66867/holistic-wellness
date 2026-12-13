@@ -795,12 +795,13 @@ async function plansPage() {
   try {
     const config = await api("/api/v1/config");
     const stripe = await api("/api/v1/stripe/status");
-    render(`<div class="page-head"><div><h1>Plans</h1><p class="muted">All tracking, history, goals, corrections, export and deletion are free forever.</p></div></div>
+    render(`<div class="page-head"><div><h1>Aayu Wellness</h1><p class="muted">A calmer way to build everyday wellbeing. Explore what is available before creating an account.</p></div>${state.me ? "" : '<a class="btn" href="#/signin">Sign in / create account</a>'}</div>
+      <p class="muted">All tracking, history, goals, corrections, export and deletion are free forever.</p>
       <section class="panel"><div class="row"><h2>Go further with Aayu Plus</h2><span class="tag tag-warn">Stripe Sandbox</span></div>
       <p>For busy professionals, wherever work takes you. Keep your daily tracking free; add flexible meal ideas, movement sessions, meditation scripts and daily reflections with Plus.</p>
       <p><strong>₹999 INR per month, recurring.</strong> Test payments only. Pro and Max remain unavailable until human-coach services are staffed. AI and voice depend on connected providers and your plan allowance.</p>
       <label class="row small"><input id="stripeConsent" type="checkbox" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}> I agree to the recurring Sandbox subscription. I will use a Stripe test card, not a real card.</label>
-      <div class="row"><button class="btn btn-primary" id="stripeBuy" disabled>Subscribe with Stripe</button><button class="btn" id="stripeCancel" disabled>Stop Stripe renewal</button><button class="btn" id="stripePortal" disabled>Manage billing</button></div>
+      <div class="row"><button class="btn btn-primary" id="stripeBuy" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}>Subscribe with Stripe</button><button class="btn" id="stripeCancel" disabled>Stop Stripe renewal</button><button class="btn" id="stripePortal" disabled>Manage billing</button>${!state.me ? '<a class="btn" href="#/signin">Sign in to subscribe</a>' : ""}</div>
       <p id="stripeSummary" class="small muted" aria-live="polite"></p>
       <div id="stripeMessage" aria-live="polite">${!stripe.ready ? '<p class="muted">Stripe Sandbox setup is incomplete. Checkout is disabled; no payment can be taken.</p>' : !state.me ? '<p class="muted">Sign in to connect your subscription to your account.</p>' : ''}</div></section>
       <div class="plans">${config.plans.map((p) => `<section class="panel plan"><h2>${esc(p.name)}</h2>
@@ -904,7 +905,8 @@ async function route() {
   const parts = hash.slice(2).split("/");
   markNav();
   if (parts[0] === "plans") return plansPage();
-  if (!state.me) return signInPage();
+  if (parts[0] === "signin") return signInPage();
+  if (!state.me) return plansPage();
   const role = state.me.role;
   const home = { client: "#/client", coach: "#/coach", admin: "#/admin" }[role];
   if (parts[0] === "" || parts[0] !== role) { if (parts[0] === "") { location.hash = home; return; } }
