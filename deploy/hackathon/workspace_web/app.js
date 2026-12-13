@@ -783,7 +783,8 @@ async function plansPage() {
       <p>For busy professionals, wherever work takes you. Keep your daily tracking free; add flexible meal ideas, movement sessions, meditation scripts and daily reflections with Plus.</p>
       <p><strong>₹999 INR per month, recurring.</strong> Test payments only. Pro and Max remain unavailable until human-coach services are staffed. AI and voice depend on connected providers and your plan allowance.</p>
       <label class="row small"><input id="stripeConsent" type="checkbox" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}> I agree to the recurring Sandbox subscription. I will use a Stripe test card, not a real card.</label>
-      <div class="row"><button class="btn btn-primary" id="stripeBuy" disabled>Subscribe with Stripe</button><button class="btn" id="stripeCancel" ${stripe.ready && state.me?.role === "client" ? "" : "disabled"}>Stop Stripe renewal</button></div>
+      <div class="row"><button class="btn btn-primary" id="stripeBuy" disabled>Subscribe with Stripe</button><button class="btn" id="stripeCancel" disabled>Stop Stripe renewal</button><button class="btn" id="stripePortal" disabled>Manage billing</button></div>
+      <p id="stripeSummary" class="small muted" aria-live="polite"></p>
       <div id="stripeMessage" aria-live="polite">${!stripe.ready ? '<p class="muted">Stripe Sandbox setup is incomplete. Checkout is disabled; no payment can be taken.</p>' : !state.me ? '<p class="muted">Sign in to connect your subscription to your account.</p>' : ''}</div></section>
       <div class="plans">${config.plans.map((p) => `<section class="panel plan"><h2>${esc(p.name)}</h2>
         <span class="tag ${p.id === "free" ? "tag-ok" : p.available || (p.id === "plus" && stripe.ready) ? "tag-warn" : ""}">${esc(p.id === "plus" && stripe.ready ? "Stripe test checkout available" : p.id === "plus" && config.razorpay_checkout ? "Razorpay test checkout available" : p.comparison.status)}</span>
@@ -819,6 +820,24 @@ async function plansPage() {
       try { const result = await api("/api/v1/stripe/cancel", {method: "POST"}); $("#stripeMessage").textContent = result.notice; }
       catch (error) { $("#stripeMessage").innerHTML = errorBox(error); }
     });
+    $("#stripePortal").addEventListener("click", async () => {
+      $("#stripePortal").disabled = true;
+      try {
+        const result = await api("/api/v1/stripe/portal", {method: "POST"});
+        const url = new URL(result.url);
+        if (result.environment !== "test" || url.protocol !== "https:" || url.hostname !== "billing.stripe.com") throw new Error("Untrusted billing address");
+        location.assign(url.href);
+      } catch (error) { $("#stripeMessage").innerHTML = errorBox(error); $("#stripePortal").disabled = false; }
+    });
+    if (stripe.ready && state.me?.role === "client") {
+      try {
+        const bill = await api("/api/v1/stripe/billing");
+        $("#stripeSummary").textContent = `${bill.status} · ${bill.active ? "Plus access" : "Free access"} · Paid through ${new Date(bill.paid_until * 1000).toLocaleDateString()}${bill.cancel_at_period_end ? " · Renewal stopped" : ""}`;
+        $("#stripeCancel").disabled = bill.cancel_at_period_end || !bill.active;
+        $("#stripePortal").disabled = !bill.portal_available;
+        if (bill.active) { $("#stripeConsent").disabled = true; $("#stripeBuy").disabled = true; }
+      } catch (error) { $("#stripeSummary").textContent = error.status === 404 ? "No Stripe subscription on this account." : "Billing status could not be refreshed. No access changes were made."; }
+    }
     const params = new URLSearchParams(location.search);
     if (params.has("stripe_cancelled")) $("#stripeMessage").textContent = "Checkout closed. No paid access was activated. You can resume checkout or keep tracking free.";
     if (params.has("stripe_session") && state.me) {

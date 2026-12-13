@@ -26,14 +26,14 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(billing, 'blockers', lambda: [])
     monkeypatch.setenv('PREMIUM_LIMITS_APPROVED', 'true')
     monkeypatch.setenv('STRIPE_TEST_ENABLED', 'true')
-    monkeypatch.setenv('STRIPE_SECRET_KEY', 'sk_test_not_a_real_key')
+    monkeypatch.setenv('STRIPE_SECRET_KEY', 'rk_test_not_a_real_key')
     monkeypatch.setenv('STRIPE_WEBHOOK_SECRET', 'whsec_test_signing_secret')
     monkeypatch.setenv('STRIPE_RETURN_ORIGIN', 'http://127.0.0.1:8787')
     main.app.dependency_overrides[current_actor] = lambda: Actor('alice', 'client')
     session = Record(id='cs_test_demo', livemode=False, url='https://checkout.stripe.com/c/pay/cs_test_demo',
                      status='open', payment_status='unpaid', amount_total=99900, currency='inr',
                      mode='subscription', subscription='sub_demo')
-    sub = Record(id='sub_demo', livemode=False, status='active', metadata={},
+    sub = Record(id='sub_demo', customer='cus_alice', livemode=False, status='active', metadata={},
         items={'data': [{'quantity': 1, 'current_period_end': int(time.time()) + 30 * 86400,
             'price': {'currency': 'inr', 'unit_amount': 99900,
                       'recurring': {'interval': 'month', 'interval_count': 1}}}]},
@@ -48,7 +48,9 @@ def setup(tmp_path, monkeypatch):
 
     fake = SimpleNamespace(v1=SimpleNamespace(
         checkout=SimpleNamespace(sessions=SimpleNamespace(create=create, retrieve=lambda sid: session)),
-        subscriptions=SimpleNamespace(retrieve=lambda sid, params: sub,
+        billing_portal=SimpleNamespace(sessions=SimpleNamespace(create=lambda params: Record(
+            url='https://billing.stripe.com/p/session/test_demo'))),
+        subscriptions=SimpleNamespace(retrieve=lambda sid, params=None: sub,
             update=lambda sid, params: Record(livemode=False, cancel_at_period_end=True))))
     monkeypatch.setattr(billing.stripe, 'StripeClient', lambda *a, **k: fake)
     with TestClient(main.app) as client:
@@ -156,3 +158,73 @@ def test_missing_webhook_keeps_checkout_disabled(setup, monkeypatch):
     assert not client.get('/api/v1/stripe/status').json()['ready']
     assert begin(client).status_code == 503
     assert not db.active('alice')
+
+
+def activate(setup):
+    client, db, session, sub, _ = setup
+    begin(client)
+    session.update(status='complete', payment_status='paid')
+    assert client.post('/api/v1/stripe/sessions/cs_test_demo/reconcile').json()['active']
+    return client, db, sub
+
+
+def test_billing_summary_and_portal_are_owner_scoped(setup, monkeypatch):
+    client, db, sub = activate(setup)
+    summary = client.get('/api/v1/stripe/billing')
+    assert summary.status_code == 200
+    assert summary.json()['active']
+    assert not summary.json()['portal_available']
+    assert 'cus_alice' not in summary.text
+    assert client.post('/api/v1/stripe/portal').status_code == 503
+    monkeypatch.setenv('STRIPE_PORTAL_CONFIGURATION', 'bpc_test')
+    assert client.post('/api/v1/stripe/portal').json()['url'].startswith('https://billing.stripe.com/')
+    main.app.dependency_overrides[current_actor] = lambda: Actor('bob', 'client')
+    assert client.get('/api/v1/stripe/billing').status_code == 404
+    assert client.post('/api/v1/stripe/portal').status_code == 404
+
+
+@pytest.mark.parametrize('status', ['unpaid', 'paused', 'incomplete', 'incomplete_expired', 'trialing'])
+def test_nonpaying_states_revoke_without_new_access(setup, status):
+    client, db, sub = activate(setup)
+    sub['status'] = status
+    assert signed_event(client, 'customer.subscription.updated', {'id': 'sub_demo'}).status_code == 200
+    assert not db.active('alice')
+
+
+def test_failed_renewal_does_not_extend_verified_period(setup):
+    client, db, sub = activate(setup)
+    with db.engine.connect() as conn:
+        original = conn.execute(select(accounts.c.expires)).scalar_one()
+    sub['status'] = 'past_due'
+    sub['latest_invoice']['status'] = 'open'
+    sub['items']['data'][0]['current_period_end'] += 30 * 86400
+    assert signed_event(client, 'invoice.payment_failed', {'subscription': 'sub_demo'}).status_code == 200
+    with db.engine.connect() as conn:
+        assert conn.execute(select(accounts.c.expires)).scalar_one() == original
+
+
+@pytest.mark.parametrize('tamper', ['customer', 'metadata', 'live'])
+def test_portal_rejects_provider_ownership_mismatch(setup, monkeypatch, tamper):
+    client, db, sub = activate(setup)
+    monkeypatch.setenv('STRIPE_PORTAL_CONFIGURATION', 'bpc_test')
+    if tamper == 'customer': sub['customer'] = None
+    if tamper == 'metadata': sub['metadata'] = {}
+    if tamper == 'live': sub['livemode'] = True
+    assert client.post('/api/v1/stripe/portal').status_code == 502
+
+
+@pytest.mark.parametrize('key', ['sk_live_no', 'rk_live_no', '', 'not_a_key'])
+def test_every_non_test_key_fails_closed(setup, monkeypatch, key):
+    client, *_ = setup
+    monkeypatch.setenv('STRIPE_SECRET_KEY', key)
+    assert not client.get('/api/v1/stripe/status').json()['ready']
+    assert begin(client).status_code == 503
+
+
+def test_staff_cannot_buy_or_manage_client_billing(setup):
+    client, *_ = setup
+    main.app.dependency_overrides[current_actor] = lambda: Actor('coach', 'coach')
+    for method, path in [('post', '/api/v1/stripe/checkout'), ('get', '/api/v1/stripe/billing'),
+                         ('post', '/api/v1/stripe/portal'), ('post', '/api/v1/stripe/cancel')]:
+        response = begin(client) if path.endswith('/checkout') else getattr(client, method)(path)
+        assert response.status_code == 403

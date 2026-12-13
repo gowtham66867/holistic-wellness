@@ -40,7 +40,7 @@ def origin():
 def provider():
     key = os.getenv("STRIPE_SECRET_KEY", "")
     if (os.getenv("STRIPE_TEST_ENABLED") != "true" or
-            not key.startswith("sk_test_") or
+            not key.startswith(("sk_test_", "rk_test_")) or
             not os.getenv("STRIPE_WEBHOOK_SECRET", "").startswith("whsec_") or
             not limits_approved()):
         raise HTTPException(503, "Stripe Sandbox is not configured. Tracking remains free.")
@@ -66,6 +66,63 @@ def status():
 def client_only(actor):
     if actor.role != "client":
         raise HTTPException(403, "Subscriptions belong to client accounts")
+
+
+def owned_subscription(actor):
+    client_only(actor)
+    db = store()
+    with db.engine.connect() as conn:
+        row = conn.execute(select(orders, links.c.subscription.label('stripe_subscription')).join(links, links.c.order_id == orders.c.id)
+            .join(accounts, accounts.c.origin == orders.c.id)
+            .where(orders.c.uid == actor.uid)).mappings().first()
+    if row is None:
+        raise HTTPException(404, "No Stripe subscription for your account")
+    return {**dict(row), 'subscription': row['stripe_subscription']}
+
+
+@router.get('/billing')
+def billing_summary(actor=Depends(current_actor)):
+    row = owned_subscription(actor)
+    client = provider()
+    try:
+        sync_subscription(client, row['subscription'], row)
+        sub = plain(client.v1.subscriptions.retrieve(row['subscription']))
+        if sub.get('livemode') is not False:
+            raise ValueError('Live subscription')
+    except Exception:
+        raise HTTPException(502, 'Billing status is unavailable; please retry') from None
+    with store().engine.connect() as conn:
+        end = conn.execute(select(links.c.paid_until).where(
+            links.c.subscription == row['subscription'])).scalar_one()
+    return {'environment': 'test', 'status': sub['status'],
+        'active': store().active(actor.uid), 'paid_until': end,
+        'cancel_at_period_end': bool(sub.get('cancel_at_period_end')),
+        'portal_available': os.getenv('STRIPE_PORTAL_CONFIGURATION', '').startswith('bpc_'),
+        'amount': 99900, 'currency': 'inr', 'interval': 'month'}
+
+
+@router.post('/portal')
+def portal(actor=Depends(current_actor)):
+    row = owned_subscription(actor)
+    configuration = os.getenv('STRIPE_PORTAL_CONFIGURATION', '')
+    if not configuration.startswith('bpc_'):
+        raise HTTPException(503, 'Customer portal is not configured')
+    client = provider()
+    try:
+        sub = plain(client.v1.subscriptions.retrieve(row['subscription']))
+        if (sub.get('livemode') is not False or
+                sub.get('metadata', {}).get('wellness_order') != row['id'] or
+                not isinstance(sub.get('customer'), str) or not sub['customer'].startswith('cus_')):
+            raise ValueError('Customer ownership mismatch')
+        session = plain(client.v1.billing_portal.sessions.create({
+            'customer': sub['customer'], 'configuration': configuration,
+            'return_url': origin() + '/workspace/#/plans'}))
+        url = urlparse(session['url'])
+        if url.scheme != 'https' or url.hostname != 'billing.stripe.com' or url.username:
+            raise ValueError('Invalid portal destination')
+    except Exception:
+        raise HTTPException(502, 'Customer portal could not be opened; please retry') from None
+    return {'url': session['url'], 'environment': 'test'}
 
 
 @router.post("/checkout")
@@ -115,7 +172,8 @@ def sync_subscription(client, subscription_id, row, *, paid_session=False):
     sub = plain(client.v1.subscriptions.retrieve(subscription_id, {"expand": ["latest_invoice"]}))
     items = sub['items']['data']
     invoice = sub.get('latest_invoice')
-    if (sub.get('livemode') is not False or sub.get('status') not in {'active', 'past_due', 'canceled'} or
+    if (sub.get('livemode') is not False or sub.get('status') not in {
+            'active', 'past_due', 'canceled', 'unpaid', 'paused', 'incomplete', 'incomplete_expired', 'trialing'} or
             sub.get('metadata', {}).get('wellness_order') != row['id'] or len(items) != 1):
         raise ValueError("Subscription mismatch")
     item = items[0]
@@ -129,11 +187,12 @@ def sync_subscription(client, subscription_id, row, *, paid_session=False):
     paid = (invoice.get('status') == 'paid' and invoice.get('amount_paid') == 99900 and
             invoice.get('currency') == 'inr')
     # Payment status is re-read from Stripe, not trusted from event ordering.
-    if not paid and sub.get('status') != 'canceled':
-        return False
+    if not paid and sub.get('status') not in {'canceled', 'unpaid', 'paused', 'incomplete', 'incomplete_expired', 'trialing'}:
+        # A failed renewal cannot extend the previously verified paid period.
+        return store().active(row['uid'])
     end = float(item.get('current_period_end') or sub.get('current_period_end') or 0)
-    if sub.get('status') == 'canceled':
-        end = min(end, time.time())
+    if sub.get('status') in {'canceled', 'unpaid', 'paused', 'incomplete', 'incomplete_expired', 'trialing'}:
+        end = time.time()
     if not 0 < end <= time.time() + 370 * 86400:
         raise ValueError("Invalid subscription period")
     db = store()
@@ -234,7 +293,7 @@ async def webhook(request: Request, stripe_signature: str = Header(default="")):
         kind, obj = event['type'], event['data']['object']
         if kind in {'checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired'}:
             await asyncio.to_thread(reconcile_session, obj['id'])
-        elif kind in {'invoice.paid', 'customer.subscription.updated', 'customer.subscription.deleted'}:
+        elif kind in {'invoice.paid', 'invoice.payment_failed', 'customer.subscription.updated', 'customer.subscription.deleted'}:
             sub_id = obj['id'] if kind.startswith('customer.') else (
                 obj.get('subscription') or (obj.get('parent') or {}).get('subscription_details', {}).get('subscription'))
             db = store()
