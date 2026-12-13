@@ -216,18 +216,19 @@ async function clientHome() {
          ${home.coach.qualification_summary ? `<p class="small muted">${esc(home.coach.qualification_summary)}</p>` : ""}<p class="small">${esc(home.coach.note)}</p>`
       : `<h2>Your coach</h2><p class="muted">No coach is assigned to you. Your tracking works the same either way.</p>`;
     const latest = list.checkins[0];
-    render(`<div class="page-head"><div><h1>Hello${home.display_name ? ", " + esc(home.display_name) : ""}</h1>
+    render(`<div class="page-head dashboard-head"><div><span class="eyebrow">Your space</span><h1>Hello${home.display_name ? ", " + esc(home.display_name) : ""}</h1>
       <p class="muted">Personal tracking is always free. Sharing with a coach is your choice.</p></div>
       <a class="btn btn-primary" href="#/client/checkin">New check-in</a></div>
-      <div class="grid">
-        <section class="panel"><h2>Your starting plan</h2><p class="muted">A private, editable plan based on your preferences. Your answers are not sent to an AI provider.</p><a class="btn btn-primary" href="#/client/plan">Review my plan</a></section>
-        <section class="panel">${coach}</section>
-        <section class="panel"><h2>What you share</h2>
+      <div class="dashboard-summary" aria-label="Your overview"><div><span>Check-ins</span><strong>${list.checkins.length}</strong><small>Your recorded activity</small></div><div><span>Coach</span><strong>${home.coach ? "Connected" : "Not assigned"}</strong><small>${home.coach ? esc(home.coach.public_name) : "Find the right fit"}</small></div><div><span>Sharing</span><strong>${shared.length ? shared.length + " fields" : "Private"}</strong><small>You control access</small></div></div>
+      <div class="dashboard-grid">
+        <section class="panel dashboard-feature"><div class="section-heading"><span class="eyebrow">Next step</span><h2>Your starting plan</h2></div><p class="muted">A private, editable plan based on your preferences. Your answers are not sent to an AI provider.</p><a class="btn btn-primary" href="#/client/plan">Review my plan</a></section>
+        <section class="panel dashboard-detail">${coach}</section>
+        <section class="panel dashboard-detail"><h2>What you share</h2>
           ${shared.length ? `<p>${esc(shared.join(", "))}</p>` : `<p class="muted">You aren't sharing anything with a coach.</p>`}
           <p class="small muted">${scopes.includes("ai_draft") ? "AI drafts for your coach: on." : "AI drafts for your coach: off."}
           ${home.consent.updated_at ? " Last changed " + esc(fmtDate(home.consent.updated_at)) + "." : ""}</p>
           <a href="#/client/sharing">Change what you share</a></section>
-        <section class="panel"><h2>Latest check-in</h2>
+        <section class="panel dashboard-detail"><h2>Latest check-in</h2>
           ${latest ? `<p class="small muted">Self-reported · ${esc(fmtTime(latest.submitted_at))}</p><div class="kv">${["sleep", "movement", "stress", "energy"].map((f) => `<div><span>${FIELD_LABELS[f]}</span>${valueCell(latest, f)}</div>`).join("")}</div>`
             : `<p class="muted">No check-ins yet.</p>`}</section>
       </div>`);
@@ -464,7 +465,8 @@ async function coachTeam() {
       <td data-label="Status">${m.due ? `<span class="tag tag-warn">Follow-up due</span>` : m.inactive ? `<span class="tag">No recent check-in</span>` : `<span class="tag tag-ok">Reviewed</span>`}<div class="small muted">${esc(m.status)}</div></td>
       <td data-label="Shared">${esc(m.shared_fields.map((f) => FIELD_LABELS[f]).join(", "))}${m.ai_consent ? `<div class="small muted">AI drafts allowed</div>` : ""}</td>
       <td data-label="Missing">${m.missing_fields.length ? esc(m.missing_fields.map((f) => FIELD_LABELS[f]).join(", ")) : `<span class="muted">None</span>`}</td></tr>`).join("");
-    render(`<div class="page-head"><div><h1>My team</h1><p class="muted">Only assigned clients who chose to share appear here. Review cadence: about every ${data.cadence_days} days.</p></div></div>
+    render(`<div class="page-head dashboard-head"><div><span class="eyebrow">Coach workspace</span><h1>My team</h1><p class="muted">Only assigned clients who chose to share appear here. Review cadence: about every ${data.cadence_days} days.</p></div><a class="btn" href="#/coach/leadership">My leadership</a></div>
+      <div class="dashboard-summary" aria-label="Team overview"><div><span>Clients</span><strong>${data.total}</strong><small>Assigned and sharing</small></div><div><span>Follow-up due</span><strong>${data.members.filter(m => m.due).length}</strong><small>On this page</small></div><div><span>No recent check-in</span><strong>${data.members.filter(m => m.inactive).length}</strong><small>On this page</small></div></div>
       <div class="filters" role="group" aria-label="Filter clients">${filters.map(([key, label]) => `<button class="btn" aria-pressed="${teamFilter === key}" data-filter="${key}">${label}</button>`).join("")}</div>
       <section class="panel">${data.members.length ? `<table class="stackable"><thead><tr><th>Client</th><th>Last shared check-in</th><th>Status</th><th>Shared fields</th><th>Missing in latest</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="small muted">${data.total} clients · page ${data.page} of ${data.pages}</p>` : `<div class="empty">No clients match this filter.</div>`}</section>`);
