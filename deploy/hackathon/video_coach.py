@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import math
 import tempfile
 import time
 from typing import Literal
@@ -49,14 +50,15 @@ def _analyze(path, mime, sport, goal, pgn):
                 raise TimeoutError("Video processing timed out")
             time.sleep(2)
             uploaded = client.files.get(name=uploaded.name)
-        duration = getattr(getattr(uploaded, "video_metadata", None), "video_duration", None)
+        metadata = uploaded.video_metadata or {}
+        duration = metadata.get("videoDuration", metadata.get("video_duration"))
         if not duration:
             raise ValueError("Video duration could not be verified")
         try:
             seconds = float(str(duration).rstrip("s"))
         except ValueError:
             raise ValueError("Video duration could not be verified") from None
-        if seconds <= 0 or seconds > 900:
+        if not math.isfinite(seconds) or seconds <= 0 or seconds > 900:
             raise ValueError("Clip must be 15 minutes or shorter")
         prompt = ("You are a cautious sports-practice learning assistant for adults. Analyze only visible, "
             "non-medical technique and decision-making. Do not identify people, diagnose injuries, infer "
@@ -70,7 +72,10 @@ def _analyze(path, mime, sport, goal, pgn):
         result = client.models.generate_content(model=os.environ["GEMINI_MODEL"],
             contents=[uploaded, prompt], config={"response_mime_type": "application/json",
                 "response_schema": VideoReview, "temperature": 0.2, "max_output_tokens": 1800})
-        return VideoReview.model_validate_json(result.text).model_dump()
+        review = VideoReview.model_validate_json(result.text)
+        if any(point.timestamp_seconds > seconds for point in review.observations):
+            raise ValueError("Observation timestamp is outside the clip")
+        return review.model_dump()
     finally:
         if uploaded and getattr(uploaded, "name", None):
             try:

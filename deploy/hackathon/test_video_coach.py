@@ -2,9 +2,34 @@
 
 import io
 import os
+import json
+from types import SimpleNamespace
+import pytest
 
 import video_coach
 from test_platform_foundation import WS, as_user, env  # noqa: F401
+
+
+@pytest.mark.parametrize("duration,stamp,valid", [("15s", 12, True), ("901s", 12, False), (None, 0, False), ("NaNs", 0, False), ("15s", 16, False)])
+def test_sdk_metadata_and_timestamp_bounds(monkeypatch, duration, stamp, valid):
+    import main
+    from google.genai.types import File
+    uploaded = File(name="files/test", uri="test", mime_type="video/mp4", state="ACTIVE",
+                    video_metadata={"videoDuration": duration})
+    deleted = []
+    client = SimpleNamespace(files=SimpleNamespace(upload=lambda **kwargs: uploaded,
+        delete=lambda **kwargs: deleted.append(kwargs["name"])), models=SimpleNamespace(
+        generate_content=lambda **kwargs: SimpleNamespace(text=json.dumps({"summary": "Passing drill.",
+            "observations": [{"timestamp_seconds": stamp, "observation": "A pass is visible.", "confidence": "clear"}],
+            "drills": [], "limitations": ["One camera angle."]}))))
+    monkeypatch.setattr(main, "get_client", lambda: client)
+    monkeypatch.setenv("GEMINI_MODEL", "test-model")
+    if valid:
+        assert video_coach._analyze("test", "video/mp4", "football", "", "")["summary"]
+    else:
+        with pytest.raises(ValueError):
+            video_coach._analyze("test", "video/mp4", "football", "", "")
+    assert deleted == ["files/test"]
 
 
 def test_video_coach_rejects_unsupported_media_and_sport(env, monkeypatch):
