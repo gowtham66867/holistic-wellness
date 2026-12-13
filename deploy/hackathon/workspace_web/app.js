@@ -91,10 +91,11 @@ function valueCell(checkin, field) {
 /* ── Navigation ────────────────────────────────────────────────────────── */
 const NAV = {
   client: [["Today", [["#/client", "Home"], ["#/client/plan", "My starting plan"], ["#/client/checkin", "New check-in"], ["#/client/history", "My check-ins"]]],
-           ["Coaching", [["#/client/coaches", "Find a coach"], ["#/client/chess", "Chess coaching"]]],
+           ["Coaching", [["#/client/momentum", "My momentum"], ["#/client/coaches", "Find a coach"], ["#/client/chess", "Chess coaching"]]],
            ["Privacy", [["#/client/sharing", "What I share"], ["#/client/access", "Who accessed my data"], ["#/client/delete", "Delete my coaching data"]]],
            ["Plans", [["#/plans", "Plans"]]]],
   coach: [["Coaching", [["#/coach", "My team"], ["#/coach/drafts", "Review queue"], ["#/coach/report", "Team summary"]]],
+          ["Leadership", [["#/coach/leadership", "My leadership"]]],
           ["Marketplace", [["#/coach/marketplace", "Listings & enquiries"], ["#/coach/chess", "Chess coaching"]]],
           ["Plans", [["#/plans", "Plans"]]]],
   admin: [["Operations", [["#/admin", "Overview"], ["#/admin/coaches", "Coaches"], ["#/admin/clients", "Clients & assignments"], ["#/admin/cohorts", "Cohorts"]]],
@@ -907,8 +908,8 @@ async function route() {
   if (parts[0] === "" || parts[0] !== role) { if (parts[0] === "") { location.hash = home; return; } }
   const sub = parts[1] || "";
   const views = {
-    client: { "": clientHome, plan: clientPlan, checkin: () => clientCheckin(parts[2] ? decodeURIComponent(parts[2]) : null), history: clientHistory, sharing: clientSharing, access: clientAccess, delete: clientDelete, chess: () => chessPage(parts[2]), coaches: marketplaceClientPage },
-    coach: { "": coachTeam, client: () => coachClient(decodeURIComponent(parts[2] || "")), drafts: coachDrafts, draft: () => coachDraft(parts[2] || ""), report: coachReport, chess: () => chessPage(parts[2]), marketplace: marketplaceCoachPage },
+    client: { "": clientHome, plan: clientPlan, checkin: () => clientCheckin(parts[2] ? decodeURIComponent(parts[2]) : null), history: clientHistory, sharing: clientSharing, access: clientAccess, delete: clientDelete, chess: () => chessPage(parts[2]), coaches: marketplaceClientPage, momentum: momentumPage },
+    coach: { "": coachTeam, client: () => coachClient(decodeURIComponent(parts[2] || "")), drafts: coachDrafts, draft: () => coachDraft(parts[2] || ""), report: coachReport, chess: () => chessPage(parts[2]), marketplace: marketplaceCoachPage, leadership: leadershipPage },
     admin: { "": adminOverview, coaches: adminCoaches, clients: adminClients, cohorts: adminCohorts, reports: adminReports, issues: adminIssues, audit: adminAudit, settings: adminSettings },
   };
   if (parts[0] !== role) { render(`<div class="notice notice-danger"><strong>Not available to your account</strong>This page is for a different role.</div><p><a href="${home}">Go to your workspace</a></p>`); return; }

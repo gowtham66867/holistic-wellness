@@ -225,6 +225,8 @@ from chess_coaching import router as chess_router
 app.include_router(chess_router)
 from coach_marketplace import router as marketplace_router
 app.include_router(marketplace_router)
+from engagement import router as engagement_router
+app.include_router(engagement_router)
 from coach_drafts import router as drafts_router
 app.include_router(drafts_router)
 from coach_studio import router as coach_studio_router

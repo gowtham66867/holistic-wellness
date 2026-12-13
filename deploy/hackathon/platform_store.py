@@ -210,6 +210,23 @@ session_enquiries = Table("session_enquiries", metadata,
     Column("created_at", Float, nullable=False),
     Column("responded_at", Float))
 
+# Opt-in recognition uses event presence only. No wellness values or message text.
+engagement_preferences = Table("engagement_preferences", metadata,
+    Column("uid", String(128), primary_key=True),
+    Column("alias", String(24)),
+    Column("leaderboard_opt_in", Integer, nullable=False, default=0),
+    Column("updated_at", Float, nullable=False))
+
+engagement_events = Table("engagement_events", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("actor_uid", String(128), nullable=False, index=True),
+    Column("subject_client_uid", String(128), nullable=False, index=True),
+    Column("kind", String(32), nullable=False),
+    Column("source_id", String(32), nullable=False),
+    Column("at", Float, nullable=False))
+Index("uq_engagement_event_source", engagement_events.c.kind,
+      engagement_events.c.source_id, unique=True)
+
 # Audit detail may only carry these keys, and never health values (A18).
 AUDIT_DETAIL_KEYS = {"scopes", "fields", "from_coach", "to_coach", "reason", "count",
                      "notice_version", "checkin_id", "draft_id", "code", "counts",
@@ -446,6 +463,8 @@ def deletion_preview(conn, client_uid):
             "coach_assignments": count(assignments, assignments.c.client_uid == client_uid),
             "chess_games": count(chess_games, chess_games.c.client_uid == client_uid),
             "session_enquiries": count(session_enquiries, session_enquiries.c.client_uid == client_uid),
+            "engagement_preferences": count(engagement_preferences, engagement_preferences.c.uid == client_uid),
+            "engagement_events": count(engagement_events, engagement_events.c.subject_client_uid == client_uid),
             "cohort_memberships": count(cohort_members, cohort_members.c.client_uid == client_uid),
         },
         "kept": {
@@ -464,6 +483,8 @@ def delete_account(conn, client_uid, now=None):
     game_ids = select(chess_games.c.id).where(chess_games.c.client_uid == client_uid)
     conn.execute(delete(chess_moments).where(chess_moments.c.game_id.in_(game_ids)))
     conn.execute(delete(session_enquiries).where(session_enquiries.c.client_uid == client_uid))
+    conn.execute(delete(engagement_events).where(engagement_events.c.subject_client_uid == client_uid))
+    conn.execute(delete(engagement_preferences).where(engagement_preferences.c.uid == client_uid))
     for table in (checkins, drafts, consents, assignments, cohort_members, coach_reviews,
                   safety_flags, wellness_profiles, chess_games):
         conn.execute(delete(table).where(table.c.client_uid == client_uid))

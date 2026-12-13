@@ -171,6 +171,9 @@ def delete_game(game_id: str, actor=Depends(current_actor)):
     authorize(actor, "chess.client")
     with store().engine.begin() as conn:
         _game(conn, game_id, actor)
+        moment_ids = select(ps.chess_moments.c.id).where(ps.chess_moments.c.game_id == game_id)
+        conn.execute(delete(ps.engagement_events).where(
+            ps.engagement_events.c.source_id.in_(moment_ids)))
         conn.execute(delete(ps.chess_moments).where(ps.chess_moments.c.game_id == game_id))
         conn.execute(delete(ps.chess_games).where(ps.chess_games.c.id == game_id))
         conn.execute(update(ps.chess_games).where(ps.chess_games.c.previous_game_id == game_id).values(
@@ -229,14 +232,24 @@ def save_feedback(game_id: str, moment_id: str, payload: Feedback, actor=Depends
 def save_practice(game_id: str, moment_id: str, payload: PracticeAnswer, actor=Depends(current_actor)):
     authorize(actor, "chess.client")
     with store().engine.begin() as conn:
-        _game(conn, game_id, actor)
+        game = _game(conn, game_id, actor)
         moment = _moment(conn, game_id, moment_id)
         if not moment["practice_question"]:
             raise HTTPException(409, "Practice is not ready yet.")
         if moment["practice_feedback"]:
             raise HTTPException(409, "Practice is locked after coach review.")
-        conn.execute(update(ps.chess_moments).where(ps.chess_moments.c.id == moment_id).values(
-            practice_answer=payload.answer.strip()))
+        if moment["practice_answer"]:
+            conn.execute(update(ps.chess_moments).where(ps.chess_moments.c.id == moment_id).values(
+                practice_answer=payload.answer.strip()))
+        else:
+            saved = conn.execute(update(ps.chess_moments).where(
+                ps.chess_moments.c.id == moment_id,
+                ps.chess_moments.c.practice_answer.is_(None)).values(
+                practice_answer=payload.answer.strip()))
+            if saved.rowcount:
+                conn.execute(insert(ps.engagement_events).values(
+                    id=ps.new_id(), actor_uid=actor.uid, subject_client_uid=game["client_uid"],
+                    kind="chess_practice", source_id=moment_id, at=time.time()))
     return {"saved": True}
 
 
@@ -244,12 +257,22 @@ def save_practice(game_id: str, moment_id: str, payload: PracticeAnswer, actor=D
 def review_practice(game_id: str, moment_id: str, payload: PracticeReview, actor=Depends(current_actor)):
     authorize(actor, "chess.coach")
     with store().engine.begin() as conn:
-        _game(conn, game_id, actor)
+        game = _game(conn, game_id, actor)
         moment = _moment(conn, game_id, moment_id)
         if not moment["practice_answer"]:
             raise HTTPException(409, "Wait for the student's practice answer.")
-        conn.execute(update(ps.chess_moments).where(ps.chess_moments.c.id == moment_id).values(
-            practice_feedback=payload.feedback.strip()))
+        if moment["practice_feedback"]:
+            conn.execute(update(ps.chess_moments).where(ps.chess_moments.c.id == moment_id).values(
+                practice_feedback=payload.feedback.strip()))
+        else:
+            saved = conn.execute(update(ps.chess_moments).where(
+                ps.chess_moments.c.id == moment_id,
+                ps.chess_moments.c.practice_feedback.is_(None)).values(
+                practice_feedback=payload.feedback.strip()))
+            if saved.rowcount:
+                conn.execute(insert(ps.engagement_events).values(
+                    id=ps.new_id(), actor_uid=actor.uid, subject_client_uid=game["client_uid"],
+                    kind="chess_coach_review", source_id=moment_id, at=time.time()))
     return {"saved": True}
 
 

@@ -45,8 +45,15 @@ def test_chess_review_and_followup(env, monkeypatch):
     as_user(env, "alice")
     assert env.client.put(path + "/reasoning", json={"reasoning": "Changed my mind"}).status_code == 409
     assert env.client.put(path + "/practice", json={"answer": "Black could play a6."}).status_code == 200
+    assert env.client.put(path + "/practice", json={"answer": "Black could play a6 with tempo."}).status_code == 200
     as_user(env, "coach-one")
     assert env.client.put(path + "/practice-review", json={"feedback": "Correct; explain the tempo."}).status_code == 200
+    assert env.client.put(path + "/practice-review", json={"feedback": "Good revised review."}).status_code == 200
+    with env.db.engine.connect() as conn:
+        events = conn.execute(select(ps.engagement_events).where(
+            ps.engagement_events.c.source_id == moment_id)).mappings().all()
+        assert {event["kind"] for event in events} == {"chess_practice", "chess_coach_review"}
+        assert len(events) == 2
     as_user(env, "alice")
     followup = _import(env, previous=game_id)
     assert env.client.put(f"{WS}/chess/games/{followup}/sharing", json={"shared": True}).status_code == 200
@@ -54,6 +61,11 @@ def test_chess_review_and_followup(env, monkeypatch):
     assert env.client.put(f"{WS}/chess/games/{followup}/progress", json={
         "note": "Student identified the tempo more quickly in this game."}).status_code == 200
     assert "tempo" in env.client.get(f"{WS}/chess/games/{followup}").json()["progress_note"]
+    as_user(env, "alice")
+    assert env.client.delete(f"{WS}/chess/games/{game_id}").status_code == 200
+    with env.db.engine.connect() as conn:
+        assert conn.execute(select(ps.engagement_events).where(
+            ps.engagement_events.c.source_id == moment_id)).all() == []
 
 
 def test_chess_role_access_validation_and_deletion(env, monkeypatch):

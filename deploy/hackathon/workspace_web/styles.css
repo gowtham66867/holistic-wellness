@@ -99,6 +99,10 @@ main:focus { outline: none; }
 .marketplace-list article:first-child { border-top: 0; }
 .quote-line { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
 .quote-line.total { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 8px; font-weight: 650; }
+.progress-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px; gap: 10px; align-items: center; padding: 8px 0; }
+.progress-row progress { width: 100%; height: 12px; accent-color: var(--primary); }
+.badge-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge-row .tag { border-radius: 6px; padding: 5px 9px; }
 .chess-moves button { margin: 2px; }
 .grid-2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
