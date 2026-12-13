@@ -86,6 +86,15 @@ main:focus { outline: none; }
 .plan-items { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .plan-item { min-width: 0; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .plan-item h3 { margin: 10px 0 6px; font-weight: 600; }
+.chess-layout { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 1.4fr); gap: 20px; align-items: start; }
+.chess-board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(100%, 400px); aspect-ratio: 1; border: 1px solid var(--line); }
+.chess-square { display: grid; place-items: center; min-width: 0; font-size: 32px; line-height: 1; }
+.chess-square.light { background: #e9eee9; color: #172321; }
+.chess-square.dark { background: #87a79a; color: #172321; }
+.chess-moment { border-top: 1px solid var(--line); padding: 14px 0; }
+.chess-moment:first-child { border-top: 0; }
+.chess-moves { max-height: 160px; overflow: auto; }
+.chess-moves button { margin: 2px; }
 .grid-2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
@@ -170,14 +179,18 @@ pre.copy { white-space: pre-wrap; background: var(--surface-2); padding: 12px; b
   .sidenav { position: fixed; top: 53px; bottom: 0; left: 0; z-index: 9; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
   main { padding: 18px 16px 40px; }
   .grid-2 { grid-template-columns: 1fr; }
+  .chess-layout { grid-template-columns: 1fr; }
   .who { display: none; }
 }
 @media (max-width: 600px) {
+  .chess-square { font-size: 24px; }
   table.stackable thead { display: none; }
   table.stackable tr { display: block; border-bottom: 1px solid var(--line); padding: 8px 0; }
   table.stackable td { display: flex; justify-content: space-between; gap: 12px; border: 0; padding: 4px 4px; }
   table.stackable td::before { content: attr(data-label); color: var(--muted); font-size: 0.82rem; flex: none; }
   .topbar { padding: 10px 12px; }
+  .topbar .tag-test { padding: 2px 5px; }
+  .topbar #signOut { white-space: nowrap; }
   h1 { font-size: 1.25rem; }
 }
 

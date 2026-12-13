@@ -10,3 +10,4 @@ stripe==15.6.2
 paytmchecksum==1.7.0
 pycryptodome>=3.21,<4
 firebase-admin>=6.5,<8
+python-chess>=1.999,<2

@@ -150,6 +150,30 @@ wellness_profiles = Table("client_wellness_profiles", metadata,
     Column("data", Text, nullable=False),
     Column("updated_at", Float, nullable=False))
 
+# Chess is a separate coaching pack. Imported games are private until explicitly shared.
+chess_games = Table("chess_games", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("client_uid", String(128), nullable=False, index=True),
+    Column("title", String(120), nullable=False),
+    Column("pgn", Text, nullable=False),
+    Column("moves", Text, nullable=False),
+    Column("previous_game_id", String(32)),
+    Column("shared", Integer, nullable=False, default=0),
+    Column("progress_note", String(1000)),
+    Column("created_at", Float, nullable=False))
+
+chess_moments = Table("chess_moments", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("game_id", String(32), nullable=False, index=True),
+    Column("ply", Integer, nullable=False),
+    Column("question", String(500), nullable=False),
+    Column("reasoning", String(1200)),
+    Column("feedback", String(1200)),
+    Column("practice_question", String(500)),
+    Column("practice_answer", String(1200)),
+    Column("practice_feedback", String(1200)),
+    Column("created_at", Float, nullable=False))
+
 # Audit detail may only carry these keys, and never health values (A18).
 AUDIT_DETAIL_KEYS = {"scopes", "fields", "from_coach", "to_coach", "reason", "count",
                      "notice_version", "checkin_id", "draft_id", "code", "counts",
@@ -384,6 +408,7 @@ def deletion_preview(conn, client_uid):
             "coach_notes_about_you": count(coach_notes, coach_notes.c.client_uid == client_uid),
             "consent_records": count(consents, consents.c.client_uid == client_uid),
             "coach_assignments": count(assignments, assignments.c.client_uid == client_uid),
+            "chess_games": count(chess_games, chess_games.c.client_uid == client_uid),
             "cohort_memberships": count(cohort_members, cohort_members.c.client_uid == client_uid),
         },
         "kept": {
@@ -399,8 +424,10 @@ def delete_account(conn, client_uid, now=None):
     """Remove everything about a client and pseudonymise their audit references (D5)."""
     now = now or time.time()
     preview = deletion_preview(conn, client_uid)["removed"]
+    game_ids = select(chess_games.c.id).where(chess_games.c.client_uid == client_uid)
+    conn.execute(delete(chess_moments).where(chess_moments.c.game_id.in_(game_ids)))
     for table in (checkins, drafts, consents, assignments, cohort_members, coach_reviews,
-                  safety_flags, wellness_profiles):
+                  safety_flags, wellness_profiles, chess_games):
         conn.execute(delete(table).where(table.c.client_uid == client_uid))
     conn.execute(delete(coach_notes).where(coach_notes.c.client_uid == client_uid))
     for name in ("coach_checkins", "coach_consents", "coach_assignments", "coach_audit"):
