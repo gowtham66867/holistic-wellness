@@ -174,6 +174,42 @@ chess_moments = Table("chess_moments", metadata,
     Column("practice_feedback", String(1200)),
     Column("created_at", Float, nullable=False))
 
+# Coach-discovery pilot. Amounts are quotes, not collected payments or payouts.
+coach_listings = Table("coach_listings", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("coach_uid", String(128), nullable=False, index=True),
+    Column("discipline", String(24), nullable=False),
+    Column("bio", String(1000), nullable=False),
+    Column("location_mode", String(16), nullable=False),
+    Column("city", String(80)),
+    Column("country", String(80)),
+    Column("languages", String(120), nullable=False),
+    Column("duration_minutes", Integer, nullable=False),
+    Column("rate_minor", Integer, nullable=False),
+    Column("currency", String(3), nullable=False),
+    Column("payment_provider", String(16), nullable=False),
+    Column("published", Integer, nullable=False, default=0),
+    Column("updated_at", Float, nullable=False))
+Index("uq_coach_listing_discipline", coach_listings.c.coach_uid,
+      coach_listings.c.discipline, unique=True)
+
+session_enquiries = Table("session_enquiries", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("listing_id", String(32), nullable=False),
+    Column("client_uid", String(128), nullable=False, index=True),
+    Column("coach_uid", String(128), nullable=False, index=True),
+    Column("discipline", String(24), nullable=False),
+    Column("preferred_at", Float, nullable=False),
+    Column("note", String(600)),
+    Column("rate_minor", Integer, nullable=False),
+    Column("platform_fee_minor", Integer, nullable=False, default=0),
+    Column("currency", String(3), nullable=False),
+    Column("payment_provider", String(16), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("coach_response", String(600)),
+    Column("created_at", Float, nullable=False),
+    Column("responded_at", Float))
+
 # Audit detail may only carry these keys, and never health values (A18).
 AUDIT_DETAIL_KEYS = {"scopes", "fields", "from_coach", "to_coach", "reason", "count",
                      "notice_version", "checkin_id", "draft_id", "code", "counts",
@@ -409,6 +445,7 @@ def deletion_preview(conn, client_uid):
             "consent_records": count(consents, consents.c.client_uid == client_uid),
             "coach_assignments": count(assignments, assignments.c.client_uid == client_uid),
             "chess_games": count(chess_games, chess_games.c.client_uid == client_uid),
+            "session_enquiries": count(session_enquiries, session_enquiries.c.client_uid == client_uid),
             "cohort_memberships": count(cohort_members, cohort_members.c.client_uid == client_uid),
         },
         "kept": {
@@ -426,6 +463,7 @@ def delete_account(conn, client_uid, now=None):
     preview = deletion_preview(conn, client_uid)["removed"]
     game_ids = select(chess_games.c.id).where(chess_games.c.client_uid == client_uid)
     conn.execute(delete(chess_moments).where(chess_moments.c.game_id.in_(game_ids)))
+    conn.execute(delete(session_enquiries).where(session_enquiries.c.client_uid == client_uid))
     for table in (checkins, drafts, consents, assignments, cohort_members, coach_reviews,
                   safety_flags, wellness_profiles, chess_games):
         conn.execute(delete(table).where(table.c.client_uid == client_uid))

@@ -94,6 +94,11 @@ main:focus { outline: none; }
 .chess-moment { border-top: 1px solid var(--line); padding: 14px 0; }
 .chess-moment:first-child { border-top: 0; }
 .chess-moves { max-height: 160px; overflow: auto; }
+.marketplace-list { display: grid; gap: 12px; }
+.marketplace-list article { border-top: 1px solid var(--line); padding: 14px 0; }
+.marketplace-list article:first-child { border-top: 0; }
+.quote-line { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.quote-line.total { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 8px; font-weight: 650; }
 .chess-moves button { margin: 2px; }
 .grid-2 { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

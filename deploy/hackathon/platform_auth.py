@@ -138,13 +138,14 @@ def current_actor(claims=Depends(verified_claims)):
 SELF_ACTIONS = {"checkin.write", "checkin.read_own", "checkin.delete", "consent.write",
                 "consent.read", "account.delete", "account.preview", "access_log.read",
                 "profile.write", "wellness_profile.read", "wellness_profile.write",
-                "wellness_profile.delete", "chess.client"}
+                "wellness_profile.delete", "chess.client", "marketplace.client"}
 COACH_CLIENT_ACTIONS = {"checkin.read", "draft.generate", "draft.review"}
 ROLE_FOR = {
     **{action: "client" for action in SELF_ACTIONS},
     **{action: "coach" for action in COACH_CLIENT_ACTIONS},
     "clients.list": "coach",
     "chess.coach": "coach",
+    "marketplace.coach": "coach",
     "coach.provision": "admin", "assignment.manage": "admin", "cohort.manage": "admin",
     "audit.read": "admin", "overview.read": "admin",
 }
