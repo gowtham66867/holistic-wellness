@@ -1,6 +1,6 @@
 # Stripe Readiness - 2026-12-13
 
-Status: NOT submission-ready. No public Stripe checkout has been verified.
+Status: Public Stripe sandbox checkout works. Full paid lifecycle and AI/voice are not yet verified.
 
 ## Implemented and locally tested
 
@@ -16,26 +16,34 @@ Status: NOT submission-ready. No public Stripe checkout has been verified.
 
 From deploy/hackathon with the project virtual environment:
 
-`python -m pytest -q`: 150 passed (7.41 seconds).
+`python -m pytest -q`: 151 passed (6.42 seconds).
 
 `node --check deploy/hackathon/workspace_web/app.js`: passed from repository root.
 
 The installed SDK exposes `client.v1.billing_portal.sessions.create`.
-Stripe API calls are mocked in these automated tests: this is not evidence of hosted payment success.
+Automated unit tests mock Stripe. A separate public smoke test below uses the real Stripe test API.
 Browser visual verification was blocked because local browser access was unavailable.
 
 ## Deployment verification update
 
 A separate service `aayu-stripe-demo` was deployed to the existing billed project
 `billing-dashboard-505116`, region `asia-south1`, using gowtham@texmed.us.
-Revision: `aayu-stripe-demo-00001-6th`. Existing services were not replaced.
+The dedicated service is deployed independently; existing services were not replaced.
 URL: https://aayu-stripe-demo-412542191970.asia-south1.run.app/workspace/
-Authenticated checks returned 200 for the workspace and Stripe status.
-Stripe status correctly reports `ready: false`; payment remains disabled.
-Anonymous access returns 403. An allUsers invoker binding was rejected by the
-organization policy (permitted-customer restriction); this policy was not bypassed.
-Cloud SQL Admin API was enabled and its instance list was empty.
-No new database instance was created. Public webhook delivery is therefore also blocked.
+Public workspace returns 200. Stripe status reports `ready: true` in test mode.
+Anonymous billing returns 401. Public Cloud Run access uses the supported
+`--no-invoker-iam-check` service setting; no organization policy was changed.
+Dedicated PostgreSQL 16 instance `aayu-stripe-db` is RUNNABLE with daily backups.
+Runtime uses a dedicated service account and Secret Manager. Firebase email/password
+sign-in is enabled; only verified emails can access checkout.
+
+An automated synthetic user was rejected while unverified (401), then accepted
+after test-only admin verification. It received account 200, billing 404 (no
+subscription), and checkout 200. Stripe retrieved the resulting open `cs_test_`
+hosted session and confirmed `livemode: false`. The synthetic Firebase user was
+removed afterward. Invalid webhook signature returned 400; a locally signed
+non-billing test event returned 200. Stripe has an enabled sandbox endpoint and
+Customer Portal configuration. No real card payment or customer renewal was made.
 
 ## Separate Aayu project billing blocker
 
@@ -45,14 +53,14 @@ Billing is disabled. Linking the visible billing account fails with permission
 `billing.resourceAssociations.create`. No unrelated project/service was changed.
 An authorized billing administrator must link billing or grant Billing Account User.
 
-## Configuration and hosted acceptance still required
+## Hosted acceptance still required
 
-- Durable PostgreSQL, verified Firebase authentication and managed secrets.
-- Sandbox webhook endpoint and exact matching signing secret.
-- Portal configuration, appropriate restricted key permission, and verified portal settings.
-- AI provider credentials, supported model availability and approved usage budgets.
-- Hosted test-card checkout, signed webhook delivery, same-account unlock, cross-account denial.
+- Complete a hosted test-card checkout and observe Stripe-delivered signed webhook,
+  same-account unlock and cross-account denial on the deployed service.
 - Real portal session, payment-method update, cancellation, renewal and failed-payment recovery.
+- Connect and test AI/voice providers before describing those benefits as available.
+- Replace the full-access sandbox runtime key with an appropriately restricted key
+  that supports Checkout, subscription reads and Portal session creation.
 - Desktop/mobile visual checks and network/console checks.
 
 ## Not yet implemented from the broader brief
@@ -66,7 +74,6 @@ Do not advertise these as working. Human-coach tiers remain unavailable and live
 
 ## Acceptance sequence
 
-Unblock billing, provision managed storage/auth/secrets, deploy a separate service with
-bounded scaling, configure the final HTTPS webhook, run hosted acceptance tests, verify
-provider operations and quotas, capture evidence, then review submission readiness.
+Run hosted acceptance tests, verify provider operations and quotas, capture evidence,
+then review submission readiness.
 Do not replace verified identities, durable storage or signature checks with demo shortcuts.

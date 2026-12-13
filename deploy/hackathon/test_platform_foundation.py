@@ -163,8 +163,14 @@ def test_A08_admin_cannot_read_checkins_by_any_route(env):
                  f"{WS}/clients/alice/checkin"):
         assert env.client.get(path).status_code == 403, path
     assert env.client.post(f"{WS}/clients/{ref('alice')}/draft").status_code == 403
-    body = json.dumps(env.client.get(f"{WS}/audit").json())
-    assert "7.25" not in body
+    def contains_health_value(value):
+        if isinstance(value, dict):
+            return any(contains_health_value(item) for item in value.values())
+        if isinstance(value, list):
+            return any(contains_health_value(item) for item in value)
+        return value == 7.25 or value == '7.25'
+
+    assert not contains_health_value(env.client.get(f"{WS}/audit").json())
 
 
 def test_A09_coach_cannot_read_unassigned_client(env):

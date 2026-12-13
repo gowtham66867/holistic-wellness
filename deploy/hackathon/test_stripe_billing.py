@@ -63,6 +63,17 @@ def begin(client, **kwargs):
         'plan_id': 'plus', 'idempotency_key': 'checkout-test-key-1234', 'consent': True, **kwargs})
 
 
+def test_catalog_reports_stripe_test_checkout_consistently(setup):
+    client = setup[0]
+    config = client.get('/api/v1/config').json()
+    assert config['stripe_checkout'] is True
+    assert config['checkout_provider'] == 'stripe_test'
+    assert config['checkout'] is True
+    plus = next(plan for plan in config['plans'] if plan['id'] == 'plus')
+    assert plus['comparison']['status'] == 'Stripe test checkout available'
+    assert 'test only' in plus['price_label'].lower()
+
+
 def test_create_and_retry_keep_one_order(setup):
     client, db, session, sub, calls = setup
     first = begin(client)

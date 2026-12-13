@@ -203,18 +203,23 @@ def razorpay_ready():
 
 @router.get("/config")
 def config():
+    from stripe_billing import status as stripe_status
+    stripe_ready = stripe_status()['ready']
+    razorpay_available = razorpay_ready()
+    paytm_available = bool(not blockers() and limits_approved() and
+        os.getenv("PAYTM_STAGING_ENABLED") == "true" and
+        all(os.getenv(k) for k in ("PAYTM_MID", "PAYTM_MERCHANT_KEY", "PAYTM_CALLBACK_URL", "PAYTM_CLIENT_ID")))
     return {"tracking": "free", "account_blockers": blockers(),
         "firebase_api_key": os.getenv("FIREBASE_WEB_API_KEY") if not blockers() else None,
         "ai": "configured" if os.getenv("GEMINI_MODEL") and os.getenv("GEMINI_API_KEY") else "not_configured",
         "voice": "configured" if os.getenv("SARVAM_API_KEY") and os.getenv("SARVAM_SPEAKER") else "not_configured",
-        "billing_environment": "staging", "plans": public_catalog(),
-        "checkout_provider": "razorpay_test" if razorpay_ready() else "none",
-        "razorpay_checkout": bool(razorpay_ready()),
-        "razorpay_key_id": os.getenv("RAZORPAY_KEY_ID") if razorpay_ready() else None,
+        "billing_environment": "test" if stripe_ready else "staging", "plans": public_catalog(),
+        "checkout_provider": "stripe_test" if stripe_ready else "razorpay_test" if razorpay_available else "paytm_staging" if paytm_available else "none",
+        "stripe_checkout": stripe_ready,
+        "razorpay_checkout": razorpay_available,
+        "razorpay_key_id": os.getenv("RAZORPAY_KEY_ID") if razorpay_available else None,
         "limits_status": 'approved' if limits_approved() else 'draft',
-        "checkout": bool(not blockers() and limits_approved() and os.getenv("PAYTM_STAGING_ENABLED") == "true"
-            and all(os.getenv(k) for k in ("PAYTM_MID", "PAYTM_MERCHANT_KEY", "PAYTM_CALLBACK_URL", "PAYTM_CLIENT_ID"))
-            )}
+        "checkout": stripe_ready or razorpay_available or paytm_available}
 
 
 @router.get("/account")

@@ -1,5 +1,7 @@
 """Server-owned INR monthly plans. Clients cannot choose prices or allowances."""
 
+import os
+
 FREE_FEATURES = [
     "Sleep, movement, food, hydration, focus, screen-time and stress tracking",
     "Saved health records, goals, reminders and existing tracking summaries",
@@ -65,11 +67,21 @@ COMPARISON = {
 
 
 def public_catalog():
+    stripe_demo = os.getenv('STRIPE_TEST_ENABLED') == 'true' and os.getenv('STRIPE_WEBHOOK_SECRET', '').startswith('whsec_')
+    ai_ready = bool(os.getenv('GEMINI_API_KEY') and os.getenv('GEMINI_MODEL'))
+    voice_ready = bool(os.getenv('SARVAM_API_KEY') and os.getenv('SARVAM_SPEAKER'))
+    comparison = {**COMPARISON['plus'],
+        'status': 'Stripe test checkout available' if stripe_demo else 'Payments not enabled',
+        'what_you_get': ('Test subscription and free tracking. AI and voice are still being connected.'
+                         if not (ai_ready and voice_ready) else COMPARISON['plus']['what_you_get'])}
     return [{**plan, "currency":"INR", "interval":"month", "comparison": COMPARISON[plan_id],
              "ai_tools":[{"id":tool_id, **AI_TOOLS[tool_id]} for tool_id in plan["tools"]],
-             "price_label": "Free" if plan_id == "free" else f"Proposed ₹{int(float(plan['amount_inr'])):,} per month · Price not final",
-             "features": FREE_FEATURES if plan_id == 'free' else [
-                 'All Free features',
-                 'Source-linked Gemini wellness coaching with optional habit suggestions',
-                 'Sarvam speech-to-text and verified-reply playback',
-             ]} for plan_id, plan in PLANS.items()]
+             "price_label": ("Free" if plan_id == "free" else
+                 "₹999 per month · Stripe test only" if plan_id == "plus" and stripe_demo else
+                 f"Proposed ₹{int(float(plan['amount_inr'])):,} per month · Price not final"),
+             "features": (FREE_FEATURES if plan_id == 'free' else
+                 ['All Free features',
+                  'Gemini wellness tools' if ai_ready else 'Gemini wellness tools (not connected)',
+                  'Voice replies' if voice_ready else 'Voice replies (not connected)'])}
+            | ({'comparison': comparison} if plan_id == 'plus' else {})
+            for plan_id, plan in PLANS.items()]

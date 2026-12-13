@@ -141,8 +141,8 @@ async function signInPage() {
       render(`<div class="signin"><h1>Sign in</h1><p class="muted">Use your verified Holistic Wellness account. Your password is sent directly to Firebase over HTTPS and is not stored by this app.</p>
         <form class="panel stack" id="firebaseSignIn"><div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required maxlength="254"></div>
         <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required maxlength="256"></div>
-        <div id="signInMsg" aria-live="polite"></div><div class="row"><button class="btn btn-primary">Sign in</button><button class="btn" type="button" id="resetPassword">Send password reset</button></div></form>
-        <p class="small muted">New accounts must be created and email-verified through the configured Firebase sign-up flow before signing in here.</p><p><a href="#/plans">View plans</a></p></div>`);
+        <div id="signInMsg" aria-live="polite"></div><div class="row"><button class="btn btn-primary">Sign in</button><button class="btn" type="button" id="createAccount">Create account</button><button class="btn" type="button" id="verifyEmail">Send verification email</button><button class="btn" type="button" id="resetPassword">Send password reset</button></div></form>
+        <p class="small muted">Verify your email before signing in. Free tracking does not require a subscription.</p><p><a href="#/plans">View plans</a></p></div>`);
       const authCall = async (operation, body) => {
         const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:${operation}?key=${encodeURIComponent(config.firebase_api_key)}`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
@@ -159,6 +159,23 @@ async function signInPage() {
           state.token = result.idToken; storeSet("hw_token", state.token); $("#password").value = ""; await boot(true);
         } catch (failure) { $("#signInMsg").innerHTML = `<div class="notice notice-danger" role="alert">${esc(failure.message)}</div>`; button.disabled = false; }
       });
+      const sendVerification = async (create) => {
+        const form = $("#firebaseSignIn");
+        if (!form.reportValidity()) return;
+        const button = $(create ? "#createAccount" : "#verifyEmail");
+        button.disabled = true;
+        try {
+          const result = await authCall(create ? "signUp" : "signInWithPassword", {
+            email: $("#email").value.trim(), password: $("#password").value, returnSecureToken: true
+          });
+          await authCall("sendOobCode", {requestType: "VERIFY_EMAIL", idToken: result.idToken});
+          $("#password").value = "";
+          $("#signInMsg").textContent = "Check your inbox and spam folder for the verification link. After verifying, return here and sign in.";
+        } catch { $("#signInMsg").textContent = "Could not complete this request. Try signing in, resending verification, or resetting your password."; }
+        finally { button.disabled = false; }
+      };
+      $("#createAccount").addEventListener("click", () => sendVerification(true));
+      $("#verifyEmail").addEventListener("click", () => sendVerification(false));
       $("#resetPassword").addEventListener("click", async () => {
         const email = $("#email").value.trim();
         if (!email) { $("#signInMsg").innerHTML = `<div class="notice notice-info">Enter your email first.</div>`; return; }
