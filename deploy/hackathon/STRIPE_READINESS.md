@@ -24,7 +24,20 @@ The installed SDK exposes `client.v1.billing_portal.sessions.create`.
 Stripe API calls are mocked in these automated tests: this is not evidence of hosted payment success.
 Browser visual verification was blocked because local browser access was unavailable.
 
-## Deployment blocker
+## Deployment verification update
+
+A separate service `aayu-stripe-demo` was deployed to the existing billed project
+`billing-dashboard-505116`, region `asia-south1`, using gowtham@texmed.us.
+Revision: `aayu-stripe-demo-00001-6th`. Existing services were not replaced.
+URL: https://aayu-stripe-demo-412542191970.asia-south1.run.app/workspace/
+Authenticated checks returned 200 for the workspace and Stripe status.
+Stripe status correctly reports `ready: false`; payment remains disabled.
+Anonymous access returns 403. An allUsers invoker binding was rejected by the
+organization policy (permitted-customer restriction); this policy was not bypassed.
+Cloud SQL Admin API was enabled and its instance list was empty.
+No new database instance was created. Public webhook delivery is therefore also blocked.
+
+## Separate Aayu project billing blocker
 
 Authenticated account: gowtham@texmed.us.
 Project: aayu-make-it-count-20261213.
