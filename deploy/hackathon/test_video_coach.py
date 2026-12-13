@@ -32,6 +32,7 @@ def test_video_coach_returns_bounded_review_and_removes_upload(env, monkeypatch)
     monkeypatch.setattr(video_coach, "store", lambda: env.db)
     monkeypatch.setattr(env.db, "plan_id", lambda uid: "plus")
     monkeypatch.setattr(env.db, "reserve", lambda uid, kind, limit: True)
+    monkeypatch.setattr(video_coach, "consume", lambda uid, kind: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GEMINI_MODEL", "test-model")
     paths = []
@@ -46,6 +47,7 @@ def test_video_coach_returns_bounded_review_and_removes_upload(env, monkeypatch)
 
     monkeypatch.setattr(video_coach, "_analyze", fake_analyze)
     as_user(env, "alice")
+    assert env.client.put(f"{WS}/age", json={"confirmed_18_or_over": True}).status_code == 200
     response = env.client.post(f"{WS}/video-coach", files={
         "video": ("clip.mp4", b"x" * 2048, "video/mp4")},
         data={"sport": "football", "goal": "passing", "consent": "true"})

@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_auth import current_actor
 from plans import PLANS
-from premium_api import store
+from premium_api import store, consume, provider_slot
+import platform_store as ps
+from sqlalchemy import select
 
 router = APIRouter(prefix="/api/v1/workspace/video-coach", tags=["video coaching"])
 MAX_BYTES = 20 * 1024 * 1024
@@ -77,7 +79,7 @@ def _analyze(path, mime, sport, goal, pgn):
                 pass
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(provider_slot)])
 async def review_video(video: UploadFile = File(...), sport: str = Form(...),
                        goal: str = Form(default=""), pgn: str = Form(default=""),
                        consent: str = Form(...), actor=Depends(current_actor)):
@@ -94,6 +96,10 @@ async def review_video(video: UploadFile = File(...), sport: str = Form(...),
     if video.content_type not in MIMES:
         raise HTTPException(415, "Upload an MP4, MOV, or WebM video.")
     db = store()
+    with db.engine.connect() as conn:
+        adult = conn.execute(select(ps.users.c.age_confirmed).where(ps.users.c.uid == actor.uid)).scalar()
+    if not adult:
+        raise HTTPException(403, "Confirm you are 18 or older in sharing settings before using Video Coach.")
     plan_id = db.plan_id(actor.uid)
     if "video_coach" not in PLANS.get(plan_id, PLANS["free"])["tools"]:
         raise HTTPException(403, "Video Coach requires an active Aayu Plus plan. Free tracking remains available.")
@@ -110,11 +116,10 @@ async def review_video(video: UploadFile = File(...), sport: str = Form(...),
                 target.write(chunk)
         if size < 1024:
             raise HTTPException(422, "The video file is empty or too small to analyze.")
-        if not db.reserve(actor.uid, "ai", PLANS[plan_id]["ai_limit"]):
-            raise HTTPException(429, "Monthly AI allowance reached.")
+        consume(actor.uid, "ai")
         try:
-            feedback = await asyncio.wait_for(asyncio.to_thread(
-                _analyze, path, video.content_type, sport, goal.strip(), pgn.strip()), timeout=120)
+            feedback = await asyncio.to_thread(
+                _analyze, path, video.content_type, sport, goal.strip(), pgn.strip())
         except Exception:
             raise HTTPException(502, "Video analysis could not be completed. Try a shorter, clearer clip.") from None
         return {**feedback, "sport": sport, "provider": "Gemini", "model": os.environ["GEMINI_MODEL"],
