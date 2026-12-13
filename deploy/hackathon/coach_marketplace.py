@@ -4,9 +4,9 @@ import time
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field, model_validator
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, or_, select, update
 
 import platform_store as ps
 from platform_auth import authorize, current_actor
@@ -86,6 +86,33 @@ def _enquiry_view(conn, row, role):
             ps.coach_profiles.c.coach_uid == row["coach_uid"])).first()
         result["coach_name"] = profile.public_name if profile else "Coach"
     return result
+
+
+@router.get("/public/listings")
+def public_listings(discipline: Disciplines | None = None, country: Country | None = None,
+                    q: str = Query(default="", max_length=80)):
+    """Read-only directory; never expose test accounts or private client records."""
+    with store().engine.connect() as conn:
+        query = select(ps.coach_listings).join(
+            ps.users, ps.users.c.uid == ps.coach_listings.c.coach_uid).join(
+            ps.coach_profiles, ps.coach_profiles.c.coach_uid == ps.coach_listings.c.coach_uid).where(
+            ps.coach_listings.c.published == 1, ps.users.c.role == "coach",
+            ps.users.c.status == "active", ps.users.c.is_test == 0,
+            ps.coach_profiles.c.accepting == 1)
+        if discipline:
+            query = query.where(ps.coach_listings.c.discipline == discipline)
+        if country:
+            query = query.where(ps.coach_listings.c.country == country)
+        term = q.strip().lower()
+        if term:
+            query = query.where(or_(
+                func.lower(ps.coach_profiles.c.public_name).contains(term),
+                func.lower(ps.coach_listings.c.city).contains(term),
+                func.lower(ps.coach_listings.c.languages).contains(term)))
+        rows = conn.execute(query.order_by(
+            ps.coach_listings.c.updated_at.desc(), ps.coach_listings.c.id).limit(40)).mappings().all()
+        listings = [_listing_view(conn, row) for row in rows]
+    return {"listings": listings, "payment_collection_enabled": False}
 
 
 @router.get("/listings")

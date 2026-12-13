@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import coach_marketplace as market
 import platform_store as ps
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from test_platform_foundation import WS, as_user, env  # noqa: F401
 
@@ -18,6 +18,32 @@ def listing(country="IN", provider="razorpay"):
 
 def tomorrow():
     return (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+
+
+def test_public_directory_filters_and_hides_test_coaches(env, monkeypatch):
+    monkeypatch.setattr(market, "store", lambda: env.db)
+    as_user(env, "coach-one")
+    saved = env.client.put(f"{WS}/marketplace/coach/listings/tennis", json=listing())
+    assert saved.status_code == 200
+    listing_id = saved.json()["id"]
+    public = f"{WS}/marketplace/public/listings"
+    main_list = env.client.get(public)
+    assert main_list.status_code == 200
+    assert [item["id"] for item in main_list.json()["listings"]] == [listing_id]
+    assert main_list.json()["payment_collection_enabled"] is False
+    assert env.client.get(public + "?discipline=chess").json()["listings"] == []
+    assert env.client.get(public + "?country=US").json()["listings"] == []
+    assert env.client.get(public + "?q=chennai").json()["listings"][0]["id"] == listing_id
+    assert env.client.get(public + "?q=unmatched").json()["listings"] == []
+    assert env.client.get(public + "?q=" + "x" * 81).status_code == 422
+    with env.db.engine.begin() as conn:
+        conn.execute(update(ps.users).where(ps.users.c.uid == "coach-one").values(is_test=1))
+    assert env.client.get(public).json()["listings"] == []
+    with env.db.engine.begin() as conn:
+        conn.execute(update(ps.users).where(ps.users.c.uid == "coach-one").values(is_test=0))
+        conn.execute(update(ps.coach_profiles).where(
+            ps.coach_profiles.c.coach_uid == "coach-one").values(accepting=0))
+    assert env.client.get(public).json()["listings"] == []
 
 
 def test_india_listing_enquiry_and_no_fake_payout(env, monkeypatch):

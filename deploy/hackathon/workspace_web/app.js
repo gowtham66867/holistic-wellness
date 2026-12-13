@@ -140,7 +140,8 @@ $("#signOut").addEventListener("click", async () => {
   state.token = null; state.me = null; storeSet("hw_token", null); location.hash = "#/"; await boot();
 });
 
-function publicHome() {
+function publicToday() {
+  document.body.classList.add("public-today");
   render('<div class="page-head"><div><h1>Today with Aayu</h1><p class="muted">Your daily wellbeing space</p></div><a class="btn" href="#/plans">Explore plans</a></div>' +
     '<section class="panel"><h2>How is today going?</h2><p class="small muted">This preview stays on this device and is not sent to the server.</p>' +
     '<form id="publicCheckin" class="stack"><div class="row"><label>Sleep last night <input id="guestSleep" type="number" min="0" max="24" step="0.5" placeholder="Hours"></label>' +
@@ -904,7 +905,14 @@ async function route() {
   markNav();
   if (parts[0] === "signin") { location.hash = "#/"; return; }
   if (parts[0] === "plans") return plansPage();
-  if (!state.me) return publicHome();
+  if (!state.me) {
+    document.querySelectorAll("#publicNav a").forEach(link => {
+      if (link.getAttribute("href") === (parts[0] === "today" ? "#/today" : "#/"))
+        link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    return parts[0] === "today" ? publicToday() : publicDirectoryPage();
+  }
   const role = state.me.role;
   const home = { client: "#/client", coach: "#/coach", admin: "#/admin" }[role];
   if (parts[0] === "" || parts[0] !== role) { if (parts[0] === "") { location.hash = home; return; } }
@@ -930,6 +938,8 @@ async function boot(fromSignIn = false) {
     }
   }
   $("#signOut").hidden = !state.me;
+  $("#publicNav").hidden = !!state.me;
+  document.body.classList.toggle("is-public", !state.me);
   $("#testTag").hidden = !(state.token && state.token.startsWith("test:"));
   $("#who").textContent = state.me ? { client: "Client", coach: "Coach", admin: "Administrator" }[state.me.role] : "";
   $("#googleBtn").hidden = !!state.me || !googleAuth;

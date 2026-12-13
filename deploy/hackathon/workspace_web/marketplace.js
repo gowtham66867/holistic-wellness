@@ -23,6 +23,49 @@ function marketQuote(item, isCoach = false) {
     <p class="small muted">${esc(item.payment_provider === "razorpay" ? "Razorpay · India" : "Stripe · supported country outside India")} planned. No payment collected or payout made. This is an enquiry, not a confirmed booking.</p>`;
 }
 
+function publicListingCard(listing) {
+  const place = [listing.city, MARKET_COUNTRIES[listing.country]?.[0] || listing.country].filter(Boolean).join(", ");
+  return `<article class="public-listing"><div class="public-listing-top"><span class="discipline-label">${esc(marketSport(listing.discipline))}</span><span class="small muted">${listing.duration_minutes} min · ${esc(listing.location_mode.replace("_", " "))}</span></div>
+    <h3>${esc(listing.coach_name)}</h3><p class="small muted">${esc(place)} · ${esc(listing.languages)}</p>
+    <p>${esc(listing.bio)}</p>${listing.qualification_summary ? `<p class="small muted">Coach-listed background: ${esc(listing.qualification_summary)}</p>` : ""}
+    <div class="public-listing-bottom"><div><span class="small muted">Coach-set session quote</span><strong>${marketMoney(listing.rate_minor, listing.currency)}</strong></div><button class="btn btn-primary" type="button" data-public-enquire="${esc(listing.id)}">Request a session</button></div></article>`;
+}
+
+async function publicDirectoryPage() {
+  document.body.classList.remove("public-today");
+  render(loading());
+  try {
+    const result = await api("/marketplace/public/listings");
+    render(`<section class="discovery-hero"><div class="discovery-hero-inner"><span class="hero-kicker">Aayu coaching</span><h1>Find your coach</h1><p>Tennis, fitness, chess, basketball and football. Discover a coach who fits your goals and your schedule.</p><button class="btn hero-action" id="exploreCoaches" type="button">Explore coaches</button></div></section>
+      <section class="discovery-body" aria-labelledby="discoverTitle"><div class="discovery-heading"><div><span class="eyebrow">Coach discovery</span><h2 id="discoverTitle">Explore coaching</h2><p class="muted">Coach-set rates are quotes. Enquiries are not bookings, and no payment is collected here.</p></div><a class="btn" href="#/today">Try a daily check-in</a></div>
+      <form id="discoveryFilters" class="discovery-filters" role="search"><label>Discipline<select name="discipline"><option value="">All disciplines</option>${marketOptions(MARKET_SPORTS.map(s => [s, marketSport(s)]))}</select></label>
+      <label>Country<select name="country"><option value="">All countries</option>${marketOptions(Object.entries(MARKET_COUNTRIES).map(([code, value]) => [code, value[0]]))}</select></label>
+      <label>Coach, city or language<input type="text" name="q" maxlength="80" placeholder="Search listings"></label><button class="btn btn-primary" type="submit">Search</button></form>
+      <div id="publicDirectoryStatus" class="small muted" role="status"></div><div id="publicListings" class="public-listings"></div>
+      <p class="directory-footnote">Profiles and backgrounds are supplied by coaches and are not independently verified. Adults can send a session enquiry after signing in; no checkout or payout is live in this pilot.</p></section>`);
+    const form = $("#discoveryFilters");
+    $("#exploreCoaches").addEventListener("click", () => form.scrollIntoView({ behavior: "smooth", block: "start" }));
+    const show = data => {
+      $("#publicDirectoryStatus").textContent = `${data.listings.length} ${data.listings.length === 1 ? "listing" : "listings"} shown`;
+      $("#publicListings").innerHTML = data.listings.length ? data.listings.map(publicListingCard).join("") : `<div class="directory-empty"><h3>No coaches match yet</h3><p class="muted">Try another discipline or location. Real coach profiles appear here when they are published and accepting enquiries.</p></div>`;
+      document.querySelectorAll("[data-public-enquire]").forEach(button => button.addEventListener("click", () => {
+        if (!$("#googleBtn").hidden) $("#googleBtn").click();
+        else toast("Account sign-in is unavailable right now. No enquiry was sent.");
+      }));
+    };
+    show(result);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const params = new URLSearchParams(new FormData(form));
+      const button = form.querySelector("button"); button.disabled = true;
+      try { show(await api(`/marketplace/public/listings?${params}`)); }
+      catch (error) { $("#publicDirectoryStatus").textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+    form.querySelectorAll("select").forEach(select => select.addEventListener("change", () => form.requestSubmit()));
+  } catch (error) { render(errorBox(error)); }
+}
+
 async function marketplaceClientPage() {
   render(loading());
   try {
