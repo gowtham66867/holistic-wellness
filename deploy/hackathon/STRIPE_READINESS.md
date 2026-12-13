@@ -44,6 +44,10 @@ hosted session and confirmed `livemode: false`. The synthetic Firebase user was
 removed afterward. Invalid webhook signature returned 400; a locally signed
 non-billing test event returned 200. Stripe has an enabled sandbox endpoint and
 Customer Portal configuration. No real card payment or customer renewal was made.
+The final deployed revision is `aayu-stripe-demo-00004-fb4`. Public config reports
+`checkout_provider: stripe_test` and `checkout: true`. A sandbox portal session
+opened with a temporary test customer and the expected `billing.stripe.com` URL;
+that temporary customer was then removed. No test-card purchase has been completed.
 
 ## Separate Aayu project billing blocker
 
