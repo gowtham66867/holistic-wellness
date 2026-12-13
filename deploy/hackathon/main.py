@@ -227,6 +227,8 @@ from coach_marketplace import router as marketplace_router
 app.include_router(marketplace_router)
 from engagement import router as engagement_router
 app.include_router(engagement_router)
+from video_coach import router as video_coach_router
+app.include_router(video_coach_router)
 from coach_drafts import router as drafts_router
 app.include_router(drafts_router)
 from coach_studio import router as coach_studio_router

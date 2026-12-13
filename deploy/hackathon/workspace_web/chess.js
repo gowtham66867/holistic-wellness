@@ -47,9 +47,9 @@ async function chessPage(gameId) {
   try {
     const { games } = await api("/chess/games");
     const game = gameId ? await api(`/chess/games/${encodeURIComponent(gameId)}`) : null;
-    const header = `<div class="page-head"><div><h1>Chess coaching</h1><p class="muted">Game review, student reasoning, and guided practice</p></div>${game ? `<a class="btn" href="${base}">All games</a>` : ""}</div>`;
+    const header = `<div class="page-head"><div><span class="eyebrow">Learn through practice</span><h1>Sports video coach</h1><p class="muted">Get a few timestamped observations and drills from your practice clip.</p></div>${game ? `<a class="btn" href="${base}">All games</a>` : ""}</div>`;
     if (!game) {
-      render(header + (!coach ? `<section class="panel"><h2>Import a game</h2><form id="chessImport" class="stack"><label>PGN<textarea name="pgn" required maxlength="50000" placeholder="Paste one complete PGN game here"></textarea></label><label>Follow-up to a previous game<select name="previous_game_id"><option value="">First game or new focus</option>${games.map(g => `<option value="${g.id}">${esc(g.title)} · ${fmtDate(g.created_at)}</option>`).join("")}</select></label><p class="small muted">Your game stays private until you share it. Move positions are validated; no engine evaluation is shown.</p><button class="btn btn-primary">Import game</button></form></section>` : '<p class="muted">Only games explicitly shared by assigned students appear here.</p>') +
+      render(header + (!coach ? `<section class="panel video-coach-panel"><h2>Review a practice clip</h2><p class="muted">For tennis, football, basketball, running, gym, cricket, or chess. Clips up to 15 minutes; MP4, MOV, or WebM up to 20 MB. Requires Aayu Plus.</p><form id="sportsVideoForm" class="stack"><div class="fields"><label>Activity<select name="sport">${["tennis","football","basketball","running","gym","cricket","chess","other"].map(s => `<option value="${s}">${s[0].toUpperCase()+s.slice(1)}</option>`).join("")}</select></label><label>What are you practicing?<input type="text" name="goal" maxlength="300" placeholder="Optional focus, e.g. serve consistency"></label></div><label>Practice video<input type="file" name="video" accept="video/mp4,video/quicktime,video/webm" required></label><label class="row"><input type="checkbox" name="consent" required> I agree to send this clip to Gemini for analysis.</label><p class="small muted">Your clip is processed for this response and removed from the app after analysis. AI feedback can be wrong; observations are marked when uncertain. No injury diagnosis or engine-verified chess evaluation.</p><button class="btn btn-primary">Analyze practice clip</button></form><div id="sportsVideoResult" aria-live="polite"></div></section><section class="panel"><h2>Import a chess game</h2><form id="chessImport" class="stack"><label>PGN<textarea name="pgn" required maxlength="50000" placeholder="Paste one complete PGN game here"></textarea></label><label>Follow-up to a previous game<select name="previous_game_id"><option value="">First game or new focus</option>${games.map(g => `<option value="${g.id}">${esc(g.title)} · ${fmtDate(g.created_at)}</option>`).join("")}</select></label><p class="small muted">Your game stays private until you share it. Move positions are validated; no engine evaluation is shown.</p><button class="btn btn-primary">Import game</button></form></section>` : '<p class="muted">Only games explicitly shared by assigned students appear here.</p>') +
         `<section class="panel"><h2>${coach ? "Shared games" : "My games"}</h2>${games.length ? `<table class="stackable"><thead><tr><th>Game</th><th>Date</th><th>Status</th></tr></thead><tbody>${games.map(g => `<tr><td data-label="Game"><a href="${base}/${g.id}">${esc(g.title)}</a>${coach ? `<br><span class="small muted">${esc(g.client_ref)}</span>` : ""}</td><td data-label="Date">${fmtDate(g.created_at)}</td><td data-label="Status">${g.previous_game_id ? "Follow-up · " : ""}${g.shared ? "Shared" : "Private"}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">${coach ? "No shared games yet." : "No games imported yet."}</p>`}</section>`);
       if (!coach) $("#chessImport").addEventListener("submit", async e => {
         e.preventDefault();
@@ -59,6 +59,20 @@ async function chessPage(gameId) {
           const result = await api("/chess/games", { method: "POST", body: { pgn: form.pgn.value, previous_game_id: form.previous_game_id.value || null } });
           location.hash = base + "/" + result.id;
         } catch (error) { toast(error.message); button.disabled = false; }
+      });
+      if (!coach) $("#sportsVideoForm").addEventListener("submit", async e => {
+        e.preventDefault(); const form = e.currentTarget; const button = $("button", form);
+        const file = form.video.files[0]; if (!file) return;
+        if (file.size > 20 * 1024 * 1024) { toast("Choose a clip under 20 MB."); return; }
+        button.disabled = true; $("#sportsVideoResult").innerHTML = `<p class="muted" aria-busy="true">Reviewing your clip. This can take a minute…</p>`;
+        try {
+          const data = new FormData(); data.append("video", file); data.append("sport", form.sport.value);
+          data.append("goal", form.goal.value); data.append("consent", "true");
+          const response = await fetch("/api/v1/workspace/video-coach", { method: "POST", headers: { Authorization: "Bearer " + state.token }, body: data });
+          const result = await response.json(); if (!response.ok) throw new Error(result.detail || "Analysis failed.");
+          $("#sportsVideoResult").innerHTML = `<section class="video-result"><h3>Your ${esc(result.sport)} practice review</h3><p>${esc(result.summary)}</p>${result.observations.map(point => `<article><span class="tag ${point.confidence === "uncertain" ? "tag-warn" : "tag-ok"}">${Math.floor(point.timestamp_seconds/60)}:${String(point.timestamp_seconds%60).padStart(2,"0")} · ${point.confidence === "uncertain" ? "Check this observation" : "Visible in clip"}</span><p>${esc(point.observation)}</p></article>`).join("")}<h4>Try next</h4><ul>${result.drills.map(d => `<li>${esc(d)}</li>`).join("")}</ul><p class="small muted">${esc(result.notice)}</p></section>`;
+        } catch (error) { $("#sportsVideoResult").innerHTML = errorBox({ status: 0, message: error.message }); }
+        finally { button.disabled = false; form.video.value = ""; }
       });
       return;
     }

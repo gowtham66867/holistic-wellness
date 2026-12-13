@@ -333,7 +333,7 @@ def test_catalog_describes_differentiated_ai_tools_without_promising_coaches():
     from plans import public_catalog
     catalog = {plan["id"]:plan for plan in public_catalog()}
     assert {tool["id"] for tool in catalog["plus"]["ai_tools"]} == {
-        "plate_studio", "movement_mixer", "calm_studio", "daily_compass"}
+        "plate_studio", "movement_mixer", "calm_studio", "daily_compass", "video_coach"}
     assert "Pattern Lab" in catalog["pro"]["comparison"]["what_you_get"]
     assert "not available to buy" in catalog["pro"]["comparison"]["status"]
     assert "not access to a human coach" in catalog["max"]["comparison"]["what_you_get"]

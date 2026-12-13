@@ -91,7 +91,7 @@ function valueCell(checkin, field) {
 /* ── Navigation ────────────────────────────────────────────────────────── */
 const NAV = {
   client: [["Today", [["#/client", "Home"], ["#/client/plan", "My starting plan"], ["#/client/checkin", "New check-in"], ["#/client/history", "My check-ins"]]],
-           ["Coaching", [["#/client/momentum", "My momentum"], ["#/client/coaches", "Find a coach"], ["#/client/chess", "Chess coaching"]]],
+           ["Coaching", [["#/client/momentum", "My momentum"], ["#/client/coaches", "Find a coach"], ["#/client/chess", "Video coach & chess"]]],
            ["Privacy", [["#/client/sharing", "What I share"], ["#/client/access", "Who accessed my data"], ["#/client/delete", "Delete my coaching data"]]],
            ["Plans", [["#/plans", "Plans"]]]],
   coach: [["Coaching", [["#/coach", "My team"], ["#/coach/drafts", "Review queue"], ["#/coach/report", "Team summary"]]],

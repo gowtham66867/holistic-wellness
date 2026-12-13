@@ -18,6 +18,8 @@ AI_TOOLS = {
         "description": "A short, gentle meditation script tailored to the time and mood you choose."},
     "daily_compass": {"title": "Daily Compass", "tier": "plus",
         "description": "Turn a brief check-in into one grounded, optional focus for today."},
+    "video_coach": {"title": "Video Coach", "tier": "plus",
+        "description": "Get bounded, timestamped practice observations and drills from a short sports clip."},
     "pattern_lab": {"title": "Pattern Lab", "tier": "pro",
         "description": "Explore user-entered weekly signals and design one small experiment; no diagnosis or prediction."},
     "habit_experiment": {"title": "Habit Experiment Builder", "tier": "pro",
@@ -31,7 +33,7 @@ AI_TOOLS = {
 PLANS = {
     "free": {"id":"free", "name":"Free", "amount_inr":"0.00", "ai_limit":0, "voice_limit":0, "available":True, "tools":[]},
     "plus": {"id":"plus", "name":"Aayu Plus", "amount_inr":"999.00", "ai_limit":100, "voice_limit":30, "available":True,
-             "tools":["plate_studio", "movement_mixer", "calm_studio", "daily_compass"]},
+             "tools":["plate_studio", "movement_mixer", "calm_studio", "daily_compass", "video_coach"]},
     # Pro and Max describe human services that are not staffed. They cannot be
     # checked out, whatever the client sends, until the owner approves a launch.
     "pro": {"id":"pro", "name":"Aayu Pro", "amount_inr":"3999.00", "ai_limit":500, "voice_limit":150, "available":False,
